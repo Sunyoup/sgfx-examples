@@ -13,8 +13,12 @@
 //                     the interval of -i. Browsers play it; most other
 //                     viewers show its first frame.
 //     -p X,Y          hold the pointer (touch) down at X,Y
+//     -o X,Y          a mouse over X,Y with no button down (Pointer::hover)
 //     -b BUTTONS      hold buttons down: letters of U D L R A B X Y, e.g. LA
 //     -s ROWS         rows per strip (default app::STRIP_ROWS; 0: one strip)
+//     -z WxH          the size of the screen (default: the board's)
+//     -x LINE         a line for app::hooks.command, after setup(); may be
+//                     given several times
 //     -c DATETIME     the clock at time 0, as 2026-12-19T21:00 (default: the
 //                     PC's local time); "unset" leaves the clock not set
 //
@@ -57,7 +61,7 @@ bool platform::localTime(std::tm &out) {
 
 namespace {
 
-constexpr int W = SCREEN_W, H = SCREEN_H;
+int W = SCREEN_W, H = SCREEN_H;  // -z
 constexpr float STEP = 1.0f / 30.0f;
 
 uint32_t crc32(const uint8_t *p, size_t n, uint32_t crc) {
@@ -206,12 +210,82 @@ std::vector<uint16_t> montage(const std::vector<std::vector<uint16_t>> &frames, 
   return sheet;
 }
 
+// The frame buffer and the drawing of a frame into it, as a board does it
+std::vector<uint16_t> fb;
+int stripRows = app::STRIP_ROWS;
+g2::Graphics2D gfx[2];  // one 2D context per drawing core, as on the board
+
+void drawStrip(g2::Graphics2D &g, const g2::Surface &target, int y, int core) {
+  g.setTarget(target);
+  g.resetTransform();
+  g.translate(0.0f, (float)-y);
+  app::draw(g, y, target.height, core);
+}
+
+// Stream rendering (app::hooks.beginStream): a queue of strips whose port
+// copies each strip into the frame buffer
+void drawStream() {
+  constexpr int STRIPS = 4;
+  static std::vector<uint16_t> pixels;
+  static g2::StripQueue queue;
+  static int rows = 0, width = 0;
+  if (rows != stripRows || width != W) {
+    rows = stripRows, width = W;
+    pixels.assign((size_t)W * rows * STRIPS, 0);
+    g2::StripQueue::Config cfg = {};
+    cfg.format = g2::PixelFormat::RGB565_SWAPPED;
+    cfg.width = (int16_t)W, cfg.rows = (int16_t)rows, cfg.strips = STRIPS;
+    cfg.pixels = pixels.data();
+    cfg.port.send = [](void *, const g2::Strip &strip) {
+      std::memcpy(fb.data() + (size_t)strip.y * W + strip.x, strip.target.pixels, strip.bytes());
+      queue.sent();
+    };
+    cfg.port.maxInFlight = STRIPS;
+    queue.init(cfg);
+  }
+  queue.beginFrame(0, 0, (int16_t)W, (int16_t)H);
+  if (app::hooks.beginStream(queue)) {
+    for (int core = 0; core < app::DRAW_CORES; core++) app::hooks.drawStream(gfx[core], core);
+  } else {
+    // The application declined: the strips of the queue through draw()
+    g2::Strip strip;
+    for (int n = 0; queue.acquire(strip) == g2::StripStatus::ACQUIRED; n++) {
+      drawStrip(gfx[(app::DRAW_CORES > 1) ? (n & 1) : 0], strip.target, strip.y, (app::DRAW_CORES > 1) ? (n & 1) : 0);
+      queue.commit(strip);
+    }
+  }
+  queue.flush();
+}
+
+void drawScreen() {
+  if (app::hooks.beginStream && app::hooks.drawStream && stripRows <= 255) {
+    drawStream();
+    return;
+  }
+  int top = 0, bottom = H;
+  if (app::hooks.frameRows) app::hooks.frameRows(top, bottom);
+  if (top < 0) top = 0;
+  if (bottom > H) bottom = H;
+  int strip = 0;
+  for (int y = top; y < bottom; y += stripRows, strip++) {
+    const int rows = (bottom - y < stripRows) ? bottom - y : stripRows;
+    const int core = (app::DRAW_CORES > 1) ? (strip & 1) : 0;
+    drawStrip(gfx[core],
+              {g2::PixelFormat::RGB565_SWAPPED, (int16_t)W, (int16_t)rows, (uint32_t)(W * 2),
+               fb.data() + (size_t)y * W},
+              y, core);
+  }
+}
+
 }  // namespace
+
+void platform::drawFrame() { drawScreen(); }
 
 int main(int argc, char **argv) {
   std::string out = "preview.png";
   float t = 1.0f, interval = 1.0f;
-  int count = 1, stripRows = app::STRIP_ROWS;
+  int count = 1;
+  std::vector<std::string> commands;
   int columns = -1;  // of -g; -1: separate files
   bool animate = false;
   app::Pointer pointer = {};
@@ -223,6 +297,14 @@ int main(int argc, char **argv) {
     else if (!std::strcmp(a, "-n")) count = std::atoi(v), i++;
     else if (!std::strcmp(a, "-i")) interval = (float)std::atof(v), i++;
     else if (!std::strcmp(a, "-s")) stripRows = std::atoi(v), i++;
+    else if (!std::strcmp(a, "-x")) commands.push_back(v), i++;
+    else if (!std::strcmp(a, "-z")) {
+      if (std::sscanf(v, "%dx%d", &W, &H) != 2 || W < 16 || H < 16 || W > 4096 || H > 4096) {
+        std::fprintf(stderr, "bad screen size: %s\n", v);
+        return 1;
+      }
+      i++;
+    }
     else if (!std::strcmp(a, "-g")) columns = std::atoi(v), i++;
     else if (!std::strcmp(a, "-a")) animate = true;
     else if (!std::strcmp(a, "-b")) {
@@ -252,19 +334,21 @@ int main(int argc, char **argv) {
       }
       i++;
     }
-    else if (!std::strcmp(a, "-p")) {
+    else if (!std::strcmp(a, "-p") || !std::strcmp(a, "-o")) {
       int x = 0, y = 0;
       if (std::sscanf(v, "%d,%d", &x, &y) != 2) {
         std::fprintf(stderr, "bad pointer position: %s\n", v);
         return 1;
       }
-      pointer = {true, (int16_t)x, (int16_t)y};
+      const bool hover = a[1] == 'o';
+      pointer = {!hover, (int16_t)x, (int16_t)y, hover};
       i++;
     } else if (a[0] == '-') {
       const bool help = !std::strcmp(a, "-h") || !std::strcmp(a, "--help");
       if (!help) std::fprintf(stderr, "unknown option: %s\n", a);
       std::fprintf(help ? stdout : stderr,
                    "usage: preview [-t SECONDS] [-n COUNT] [-i SECONDS] [-p X,Y] [-b BUTTONS] [-s ROWS]\n"
+                   "               [-o X,Y] [-z WxH] [-x LINE]...\n"
                    "               [-c YYYY-MM-DDTHH:MM | -c unset] [-g COLUMNS | -a] [out.png]\n");
       return help ? 0 : 1;
     } else {
@@ -276,15 +360,17 @@ int main(int argc, char **argv) {
   if (count < 1) count = 1;
   const bool together = count > 1 && (animate || columns >= 0);
   std::vector<std::vector<uint16_t>> kept;  // the frames of -g / -a
-  std::vector<uint16_t> fb((size_t)W * H, 0);
-  // One 2D context per drawing core, as on the board
-  g2::Graphics2D gfx[2];
+  fb.assign((size_t)W * H, 0);
   for (g2::Graphics2D &g : gfx) {
     const size_t bytes = g2::Graphics2D::arenaBytes(16384);
     g.init(platform::alloc(bytes, platform::Memory::FAST), bytes);
   }
 
   app::setup(W, H);
+  for (const std::string &line : commands) {
+    if (app::hooks.command) app::hooks.command(line.c_str());
+    else std::fprintf(stderr, "-x %s: the application takes no commands\n", line.c_str());
+  }
   float now = 0.0f, prev = 0.0f;
   bool first = true;
   for (int n = 0; n < count; n++) {
@@ -297,20 +383,11 @@ int main(int argc, char **argv) {
       appTime = now;
       app::Frame frame = {now, first ? 0.0f : now - prev, pointer, buttons};
       app::update(frame);
+      if (app::hooks.present) app::hooks.present();
       first = false;
       prev = now;
     }
-    int strip = 0;
-    for (int y = 0; y < H; y += stripRows, strip++) {
-      const int rows = (H - y < stripRows) ? H - y : stripRows;
-      const int core = (app::DRAW_CORES > 1) ? (strip & 1) : 0;
-      g2::Graphics2D &g = gfx[core];
-      g.setTarget({g2::PixelFormat::RGB565_SWAPPED, (int16_t)W, (int16_t)rows, (uint32_t)(W * 2),
-                   fb.data() + (size_t)y * W});
-      g.resetTransform();
-      g.translate(0.0f, (float)-y);
-      app::draw(g, y, rows, core);
-    }
+    drawScreen();
     if (together) {
       kept.push_back(fb);
       continue;

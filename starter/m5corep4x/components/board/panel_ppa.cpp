@@ -9,7 +9,7 @@
 //
 // This reaches into M5GFX's Panel_DSI (not re-exported by M5GFX.h) for the
 // framebuffer, so M5GFX is pinned to the version checked (0.3.1, see
-// idf_component.yml beside this file). After the output of ShapoGFX's
+// idf_component.yml beside this file). After the output of ShapoGFX 1.26.0's
 // example/m5common/components/m5grassland3d/panel_ppa.cpp.
 
 #include <M5GFX.h>

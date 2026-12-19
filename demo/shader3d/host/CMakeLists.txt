@@ -1,0 +1,7 @@
+# shader3d on the PC: frames as PNG files (../preview.sh)
+cmake_minimum_required(VERSION 3.16)
+project(preview CXX)
+set(SCREEN_W 360)
+set(SCREEN_H 480)
+set(SHAPOGFX3D_SHADER 1 CACHE STRING "" FORCE)
+include(../../host.cmake)

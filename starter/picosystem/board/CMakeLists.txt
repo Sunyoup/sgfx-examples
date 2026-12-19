@@ -1,6 +1,6 @@
 # Board glue for the Pimoroni PicoSystem: the clock, the panel (ST7789 on
 # SPI, written by DMA), the buttons and the frame loop. After
-# example/picosystem/demo3d/ of ShapoGFX. Added by ../CMakeLists.txt after
+# example/picosystem/demo3d/ of ShapoGFX 1.26.0. Added by ../CMakeLists.txt after
 # pico_sdk_init() and after ShapoGFX (the target shapogfx):
 #
 #   add_subdirectory(board)
@@ -47,8 +47,10 @@ target_compile_definitions(board INTERFACE
     # The stacks in SCRATCH_X / SCRATCH_Y, 4 KB each
     PICO_STACK_SIZE=4096
     PICO_CORE1_STACK_SIZE=4096
-    # A larger RTT buffer, so that the lines of a log are not cut
+    # A larger RTT buffer, so that the lines of a log are not cut, and room
+    # for a command line typed on the console (the default is 16 bytes)
     BUFFER_SIZE_UP=4096
+    BUFFER_SIZE_DOWN=256
     # The SDK's float wrappers in RAM: what an application computes in float
     # (there is no FPU) does not go through the XIP cache
     PICO_FLOAT_IN_RAM=1

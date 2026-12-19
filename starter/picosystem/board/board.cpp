@@ -1,10 +1,11 @@
 // The panel, the buttons and the frame loop on the Pimoroni PicoSystem (see
-// board.hpp), after example/picosystem/demo3d/main.cpp of ShapoGFX. Board
+// board.hpp), after example/picosystem/demo3d/main.cpp of ShapoGFX 1.26.0. Board
 // glue: an application does not need to change this file.
 //
 // The log (frame rate, time per frame, what the application prints) goes to
-// SEGGER RTT through the debug probe (../monitor.sh); there is no stdio over
-// USB (its interrupts and RAM).
+// SEGGER RTT through the debug probe (../monitor.sh), and the lines of
+// Hooks::command come in the same way; there is no stdio over USB (its
+// interrupts and RAM).
 
 #include "board.hpp"
 
@@ -51,18 +52,20 @@ namespace {
 // takes longer to draw than to send on this board, so more strips did not
 // help the library's demo3d.
 constexpr int STRIPS = 6;
-// Of each core's 2D context: the state stack and the scratch memory of
-// polygons, rounded rectangles and antialiased shapes. The same as the
-// preview's (host/main.cpp), so that what is drawn there is drawn here.
-constexpr size_t ARENA2D_SCRATCH_BYTES = 16384;
 // The panel's pixels at clk_peri (= clk_sys) / 4, 62.5 MHz; its commands at
 // the PicoSystem SDK's 8 MHz
+// Of each core's 2D context by default: the state stack and this much
+// scratch memory for polygons, rounded rectangles and antialiased shapes.
+// The same as the preview's (host/main.cpp).
+constexpr size_t ARENA2D_SCRATCH_BYTES = 16384;
 constexpr uint32_t PIXEL_HZ = 62500000, COMMAND_HZ = 8000000;
 constexpr uint64_t LOG_INTERVAL_US = 5000000;
+constexpr int LINE_MAX = 255;  // of a command line
 
 spi_inst_t *const SPI = spi0;
 
 App g_app = {};
+Hooks g_hooks = {};  // the application's, from the end of setup() on
 g2::Graphics2D g_gfx[2];  // one 2D context per drawing core
 
 // ---------------------------------------------------------------------------
@@ -321,15 +324,79 @@ void drawStrips(int core) {
   }
 }
 
+// Hooks::drawStream() draws the frame (set by core0 before core1 is woken)
+bool g_streaming = false;
+
 // Microseconds core1 drew in the frame, handed back through the FIFO
 void core1Main() {
   for (;;) {
     (void)multicore_fifo_pop_blocking();
     __dmb();  // see the frame as core0 set it up
     const uint64_t t0 = time_us_64();
-    drawStrips(1);
+    if (g_streaming) {
+      g_hooks.drawStream(g_gfx[1], 1);
+    } else {
+      drawStrips(1);
+    }
     __dmb();
     multicore_fifo_push_blocking((uint32_t)(time_us_64() - t0));
+  }
+}
+
+// Microseconds each core drew, summed over the log interval
+uint64_t g_drawUs[2] = {0, 0};
+
+// One frame, drawn by `cores` cores (core1 must be running for 2); its last
+// strips are left on their way
+void drawOneFrame(int cores) {
+  const uint64_t t0 = time_us_64();
+  // Both cores take strips until the frame has none left; the renderer takes
+  // them itself when the application streams (it begins the frame)
+  g2::StripQueue &q = g_panel.queue();
+  g_streaming = g_hooks.beginStream && g_hooks.drawStream && g_hooks.beginStream(q);
+  if (!g_streaming) {
+    int top = 0, bottom = SCREEN_H;
+    if (g_hooks.frameRows) {
+      g_hooks.frameRows(top, bottom);
+      top = std::max(top, 0);
+      bottom = std::min(bottom, SCREEN_H);
+      if (top >= bottom) return;
+    }
+    q.beginFrame(0, (int16_t)top, (int16_t)SCREEN_W, (int16_t)(bottom - top));
+  }
+  if (cores == 2) {
+    __dmb();
+    multicore_fifo_push_blocking(0);
+  }
+  if (g_streaming) {
+    g_hooks.drawStream(g_gfx[0], 0);
+  } else {
+    drawStrips(0);
+  }
+  g_drawUs[0] += time_us_64() - t0;
+  if (cores == 2) {
+    g_drawUs[1] += multicore_fifo_pop_blocking();
+    __dmb();
+  }
+}
+
+// The characters typed on the console since the last frame; a complete line
+// goes to the application. Returns at once when there are none.
+void pollConsole() {
+  static char line[LINE_MAX + 1];
+  static int len = 0;
+  // (at most a line per frame, so that pasted text cannot hold a frame up)
+  for (int n = 0; n <= LINE_MAX; n++) {
+    const int c = getchar_timeout_us(0);
+    if (c < 0) return;  // PICO_ERROR_TIMEOUT: nothing more
+    if (c == '\r' || c == '\n') {
+      if (len == 0) continue;  // (the second half of CR LF, an empty line)
+      line[len] = 0;
+      len = 0;
+      g_hooks.command(line);
+      return;
+    }
+    if (len < LINE_MAX) line[len++] = (char)c;
   }
 }
 
@@ -359,6 +426,12 @@ void *alloc(size_t bytes, bool) {
   return p;
 }
 
+void drawFrame() {
+  drawOneFrame(1);
+  g_panel.queue().flush();
+  g_drawUs[0] = 0;
+}
+
 void run(const App &app) {
   // 250 MHz needs 1.20 V; clk_peri from clk_sys again (the SDK moves it to
   // the 48 MHz USB PLL when the system clock changes)
@@ -382,44 +455,39 @@ void run(const App &app) {
   std::printf("board: %dx%d, %d strips of %d rows, %d core(s), clk_sys %lu Hz%s\n", SCREEN_W, SCREEN_H, STRIPS,
               stripRows, cores, (unsigned long)sysHz, clockOk ? "" : " (not as asked)");
   if (!panelOk) halt("the strip buffers did not fit");
-  for (int i = 0; i < cores; i++) {
-    const size_t bytes = g2::Graphics2D::arenaBytes(ARENA2D_SCRATCH_BYTES);
+  for (int i = 0; i < cores && app.arena2dBytes >= 0; i++) {
+    const size_t bytes =
+        app.arena2dBytes > 0 ? (size_t)app.arena2dBytes : g2::Graphics2D::arenaBytes(ARENA2D_SCRATCH_BYTES);
     void *arena = alloc(bytes, true);
     if (!arena || !g_gfx[i].init(arena, bytes)) halt("no memory for the 2D context");
   }
 
   app.setup(SCREEN_W, SCREEN_H);
+  // (only now: the application fills its hooks in during setup(), and
+  // drawFrame() from inside setup() uses none)
+  if (app.hooks) g_hooks = *app.hooks;
   std::printf("board: heap left %u\n", (unsigned)heapLeft());
   // (core1's stack is the SDK's, in SCRATCH_X: PICO_CORE1_STACK_SIZE)
   if (cores == 2) multicore_launch_core1(core1Main);
 
   const uint64_t start = time_us_64();
-  uint64_t prev = start, logSince = start, updateUs = 0, draw0Us = 0, draw1Us = 0;
+  uint64_t prev = start, logSince = start, updateUs = 0;
   int frames = 0;
   bool first = true;
   for (;;) {
     // (the last strips of the frame before are still going out)
     const uint64_t t0 = time_us_64();
+    if (g_hooks.command) pollConsole();
     const Input input = {Pointer{false, 0, 0}, pollButtons()};
     app.update((float)(t0 - start) * 1e-6f, first ? 0.0f : (float)(t0 - prev) * 1e-6f, input);
+    // Nothing is being drawn now, so what update() built can be shown at
+    // once
+    if (g_hooks.present) g_hooks.present();
     first = false;
     prev = t0;
-    const uint64_t t1 = time_us_64();
-    updateUs += t1 - t0;
+    updateUs += time_us_64() - t0;
 
-    // Both cores take strips until the frame has none left
-    g_panel.queue().beginFrame(0, 0, (int16_t)SCREEN_W, (int16_t)SCREEN_H);
-    if (cores == 2) {
-      __dmb();
-      multicore_fifo_push_blocking(0);
-    }
-    drawStrips(0);
-    const uint64_t t2 = time_us_64();
-    draw0Us += t2 - t1;
-    if (cores == 2) {
-      draw1Us += multicore_fifo_pop_blocking();
-      __dmb();
-    }
+    drawOneFrame(cores);
     frames++;
 
     const uint64_t now = time_us_64();
@@ -427,10 +495,10 @@ void run(const App &app) {
       const int fps10 = (int)((uint64_t)frames * 10000000 / (now - logSince));
       std::printf("board: %d.%d fps, us/frame: update %llu, draw core0 %llu core1 %llu, of which waiting for a "
                   "strip %llu / %llu\n",
-                  fps10 / 10, fps10 % 10, updateUs / frames, draw0Us / frames, draw1Us / frames,
+                  fps10 / 10, fps10 % 10, updateUs / frames, g_drawUs[0] / frames, g_drawUs[1] / frames,
                   g_waitUs[0] / frames, g_waitUs[1] / frames);
       frames = 0;
-      updateUs = draw0Us = draw1Us = 0;
+      updateUs = g_drawUs[0] = g_drawUs[1] = 0;
       g_waitUs[0] = g_waitUs[1] = 0;
       logSince = now;
     }

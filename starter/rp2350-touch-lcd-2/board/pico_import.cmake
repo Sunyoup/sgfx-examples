@@ -1,6 +1,6 @@
 # Included by ../CMakeLists.txt before project(): selects the board and
 # imports the Pico SDK. Board glue (after example/rp2common/pico_project.cmake
-# of ShapoGFX).
+# of ShapoGFX 1.26.0).
 #
 # The SDK is taken from $PICO_SDK_PATH, or ~/pico/pico-sdk when it is not set.
 # picotool (which makes the .uf2) from $picotool_DIR, or else the newest one

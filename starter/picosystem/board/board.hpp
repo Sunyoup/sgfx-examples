@@ -18,6 +18,7 @@
 #include <cstdint>
 
 #include "shapoco/gfx2d/graphics2d.hpp"
+#include "shapoco/gfx2d/strip_queue.hpp"
 
 namespace board {
 
@@ -37,6 +38,25 @@ struct Input {
   uint16_t buttons;
 };
 
+// The optional entry points of the application (app::Hooks of app.hpp, which
+// has their contracts); nullptr: not used
+struct Hooks {
+  // A line typed on the console the log goes to (RTT through the debug
+  // probe), without its line end, between frames
+  void (*command)(const char *line);
+  // After update(), before the frame's strips are drawn. This board calls
+  // it right after update(): update() never overlaps draw() here.
+  void (*present)();
+  // The rows [top, bottom) to draw and send in this frame; they come in as
+  // the whole screen. An empty range skips the frame's drawing.
+  void (*frameRows)(int &top, int &bottom);
+  // Stream rendering: when beginStream() returns true, drawStream() runs
+  // once on every drawing core in place of the draw() calls of the frame
+  // (frameRows is then not asked: the renderer begins the frame itself)
+  bool (*beginStream)(shapoco::gfx2d::StripQueue &queue);
+  void (*drawStream)(shapoco::gfx2d::Graphics2D &g, int core);
+};
+
 struct App {
   int drawCores;  // 1 or 2
   int stripRows;  // rows per strip, e.g. 8
@@ -48,12 +68,29 @@ struct App {
   // coordinates to the strip. With two drawing cores it runs on both at the
   // same time, with core 0 and 1.
   void (*draw)(shapoco::gfx2d::Graphics2D &g, int y, int rows, int core);
+  // Read once, after setup() has returned (so setup() may fill it in);
+  // nullptr: no hooks
+  const Hooks *hooks;
+
+  // Options; zero is the default (main.cpp fills them from the APP_CONFIG_*
+  // macros an application's config.hpp may define).
+  // The arena of each drawing core's 2D context (the state stack, and
+  // scratch memory for polygons, rounded rectangles and antialiased
+  // shapes), in bytes. 0: the stack and 16 KB of scratch memory, as the
+  // preview has, so that what is drawn there is drawn here. Negative: no
+  // arena (text, rectangles and images still draw; pushState() does not).
+  int arena2dBytes;
 };
 
 // Memory for the lifetime of the program, 16-byte aligned, from the heap;
 // nullptr when it does not fit. The board has one kind of RAM (no PSRAM),
 // so `internal` makes no difference.
 void *alloc(size_t bytes, bool internal);
+
+// Draws and sends one whole frame now by calls of App::draw() on the calling
+// core, and waits until it has left: for a progress display from inside
+// App::setup(). Not for use after setup() has returned.
+void drawFrame();
 
 // Never returns
 [[noreturn]] void run(const App &app);

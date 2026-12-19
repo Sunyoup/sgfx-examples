@@ -14,7 +14,7 @@
 // may use the bus (the SD card slot is on it).
 //
 // Public functions of M5GFX only (setWindow, writePixelsDMA, dmaBusy). After
-// the output of ShapoGFX's
+// the output of ShapoGFX 1.26.0's
 // example/m5common/components/m5grassland3d/panel_spi.cpp.
 
 #include <M5GFX.h>

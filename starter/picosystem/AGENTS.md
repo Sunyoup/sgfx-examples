@@ -17,10 +17,11 @@ https://github.com/shapoco/shapo-gfx.
 | Path | What | Edit? |
 |---|---|---|
 | `app/` | The application: everything that is drawn. ShapoGFX and standard C++ only. Every `.cpp` here is built for the board and for the preview. | **Yes, this is the work** |
-| `app/app.hpp` | The three entry points (`setup`, `update`, `draw`) and what the app may ask of the platform | Extend as needed |
-| `app/config.hpp` | `DRAW_CORES` and `STRIP_ROWS` | To tune |
+| `app/app.hpp` | The three entry points (`setup`, `update`, `draw`), the optional ones (`app::hooks`) and what the app may ask of the platform | Extend as needed |
+| `app/config.hpp` | `DRAW_CORES` and `STRIP_ROWS`; optionally the board options below | To tune |
 | `main/main.cpp` | Entry point on the board. Board-only services (timers, the piezo, the LED, setting the clock) start here. | When the app needs such services |
 | `host/main.cpp` | Entry point of the preview on the PC | When `app.hpp` gains platform functions or inputs |
+| `web/` | The same application for a browser (`make -C web`, needs Emscripten): `web/site/` is a page that runs it. `make -C web check` runs it in Node. | No (`web/Makefile` for ShapoGFX options) |
 | `board/` | Clock, panel output, buttons, frame loop | No |
 | `CMakeLists.txt`, `host/CMakeLists.txt` | Build files; the options of ShapoGFX, kept in step with each other | For ShapoGFX options, SDK libraries |
 
@@ -29,7 +30,7 @@ https://github.com/shapoco/shapo-gfx.
 1. Write the application in `app/`.
 2. `./preview.sh -t 5 out.png` builds it for the PC and writes the frame at 5 seconds.
    **Open the PNG and look at it.** `./preview.sh -n 4 -i 2 out.png` writes four frames
-   2 seconds apart (`-g 2` puts them on one sheet, two per row; `-a` makes one animated PNG); `-p X,Y` holds a touch down, `-b LA` buttons; `-c 2026-12-19T21:00` sets the clock.
+   2 seconds apart (`-g 2` puts them on one sheet, two per row; `-a` makes one animated PNG); `-p X,Y` holds a touch down, `-b LA` buttons; `-c 2026-12-19T21:00` sets the clock. `-z WxH` sets another screen size, `-x 'LINE'` sends a line to `app::hooks.command`, `-o X,Y` is a mouse hovering.
    Repeat until the picture is right. When the screen depends on data (weather, sensor
    values), add options to `host/main.cpp` that feed sample data, and look at each case.
    The preview is built with the board's fixed-point 3D options, so it shows the
@@ -112,6 +113,29 @@ not run.
   state must be indexed by `core`, and a `Graphics3D` needs
   `Config::renderContexts = 2`. `DRAW_CORES = 1` leaves core 1 to the application.
 
+## What the board layer does with `app::hooks` and `config.hpp`
+
+- `hooks.command`: lines typed into `monitor.sh` (they reach the board through the
+  probe as RTT input; there is no other console) are read without blocking, between
+  frames, and passed without their line end (255 characters at most). Read only when
+  the hook is set. Not tried on the board as of 2026-12-19.
+- `hooks.present`: called right after `update()`. The frame loop does not run
+  `update()` while the other core draws, so the hook gains nothing here.
+- `hooks.frameRows`: only the rows it returns are drawn and sent.
+- `hooks.beginStream` / `drawStream`: when `beginStream()` returns true each drawing
+  core calls `drawStream()` once instead of `draw()` per strip
+  (`Graphics3D::beginStream()` on the board's `StripQueue`).
+- `platform::drawFrame()` draws and sends a frame on core 0 from inside `setup()`.
+- `#define APP_CONFIG_BUTTONS_TAP 1` in `app/config.hpp` (read by `main/main.cpp`):
+  while any button is held, `Frame::pointer` is down at the center of the screen, for
+  applications written for a touch panel that only need a tap.
+- `#define APP_CONFIG_ARENA2D_BYTES n` in `app/config.hpp`: the size of each core's 2D
+  arena (default: the state stack plus 16 KB of scratch memory, as in the preview:
+  37 KB for two cores). A smaller one, or a negative number for none, frees RAM; text,
+  rectangles and images still draw, polygons with many edges and rotated rounded
+  rectangles fall back to slower or coarser code, and without an arena `pushState()`
+  does nothing.
+
 ## Options of ShapoGFX
 
 Options are set in two places that must agree: `CMakeLists.txt` (board) and
@@ -134,11 +158,11 @@ custom vertex shader become `scalar` (16.16 fixed point, see
 ## Things that go wrong on this board
 
 - **Nothing here was run on the board from this starter** as of 2026-12-19: it builds,
-  and `board/` is the panel, button and frame loop code of ShapoGFX's
+  and `board/` is the panel, button and frame loop code of ShapoGFX 1.26.0's
   `example/picosystem/demo3d/`, which ran on this board. Say that yours is untested
   unless it ran on the board.
-- **No network**, and no USB in the firmware: the log exists only through a debug
-  probe (RTT). `monitor.sh` gives OpenOCD 3 seconds to find the RTT block before it
+- **No network**, and no USB in the firmware: the log (and the console input of
+  `hooks.command`) exists only through a debug probe (RTT). `monitor.sh` gives OpenOCD 3 seconds to find the RTT block before it
   reads.
 - **No FPU.** Every float operation is a call into the ROM. The 3D renderer and the 2D
   image setup work in integers here, but what the application computes in float per

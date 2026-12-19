@@ -6,7 +6,7 @@
 // (touch_calib.hpp) and keeps it in NVS; so does a start with a finger on the
 // screen. The calibration is done upright and holds for the landscape
 // picture as well. Board glue: an application does not need to change this
-// file. After ShapoGFX's example/cyd/components/cyd_board/cyd_board.hpp.
+// file. After ShapoGFX 1.26.0's example/cyd/components/cyd_board/cyd_board.hpp.
 
 #include "panel_spi.hpp"
 #include "touch_xpt2046.hpp"

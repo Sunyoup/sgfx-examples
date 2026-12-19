@@ -9,7 +9,7 @@
 // calibration (touch_calib.hpp) finds them out. The picture may be turned a
 // quarter (setLandscape(): 320 x 240, the upright picture's top on the
 // left). Board glue: an application does not need to change this file.
-// After ShapoGFX's example/cyd/components/cyd_board/panel_spi.hpp.
+// After ShapoGFX 1.26.0's example/cyd/components/cyd_board/panel_spi.hpp.
 
 #include <driver/spi_master.h>
 

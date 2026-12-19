@@ -7,3 +7,4 @@ sdkconfig
 sdkconfig.old
 # Preview pictures written beside the scripts (assets live in subdirectories)
 /*.png
+/web/site/

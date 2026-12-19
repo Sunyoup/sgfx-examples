@@ -10,7 +10,19 @@
 #include "app.hpp"
 #include "board.hpp"
 
+// Options of the board layer (see board::App in board.hpp). An application
+// that wants one defines the macro as 1 in its config.hpp.
+#ifndef APP_CONFIG_NO_FRAME_YIELD
+#define APP_CONFIG_NO_FRAME_YIELD 0
+#endif
+#ifndef APP_CONFIG_CONTEXT_ARENAS_IN_PSRAM
+#define APP_CONFIG_CONTEXT_ARENAS_IN_PSRAM 0
+#endif
+
 namespace {
+
+// app::hooks as the board takes them, copied once app::setup() has run
+board::Hooks hooks = {};
 
 // Called once the board is up (M5.begin() has run, the power rails are on)
 // and the application is set up; board::run() never returns, so this is the
@@ -25,6 +37,8 @@ void startServices() {
 
 void *platform::alloc(size_t bytes, Memory kind) { return board::alloc(bytes, kind == Memory::FAST); }
 
+void platform::drawFrame() { board::drawFrame(); }
+
 bool platform::localTime(std::tm &out) {
   const std::time_t now = std::time(nullptr);
   localtime_r(&now, &out);
@@ -37,12 +51,17 @@ extern "C" void app_main(void) {
   a.stripRows = app::STRIP_ROWS;
   a.setup = [](int width, int height) {
     app::setup(width, height);
+    const app::Hooks &h = app::hooks;
+    hooks = {h.command, h.present, h.frameRows, h.beginStream, h.drawStream};
     startServices();
   };
   a.update = [](float time, float dt, const board::Input &in) {
     const board::Pointer &p = in.pointer;
-    app::update(app::Frame{time, dt, app::Pointer{p.down, p.x, p.y}, in.buttons});
+    app::update(app::Frame{time, dt, app::Pointer{p.down, p.x, p.y, false}, in.buttons});
   };
   a.draw = app::draw;
+  a.hooks = &hooks;
+  a.noFrameYield = APP_CONFIG_NO_FRAME_YIELD;
+  a.contextArenasInPsram = APP_CONFIG_CONTEXT_ARENAS_IN_PSRAM;
   board::run(a);
 }

@@ -3,7 +3,7 @@
 
 // Pins of the Cheap Yellow Display (ESP32-2432S028R). The panel is on the
 // IO_MUX pins of HSPI, the touch controller on pins of its own. From
-// ShapoGFX's example/cyd/components/cyd_board/cyd_pins.hpp.
+// ShapoGFX 1.26.0's example/cyd/components/cyd_board/cyd_pins.hpp.
 
 namespace board::pins {
 

@@ -1,4 +1,4 @@
-// Board glue of the starter, from example/rp2common/clocks.cpp of ShapoGFX (the
+// Board glue of the starter, from example/rp2common/clocks.cpp of ShapoGFX 1.26.0 (the
 // demos that were run on this board): an application does not need to
 // change this file.
 

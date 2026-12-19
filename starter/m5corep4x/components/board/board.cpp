@@ -9,6 +9,9 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -31,7 +34,11 @@ constexpr int64_t LOG_INTERVAL_US = 5000000;
 constexpr bool TOUCH_ROTATE_180 = true;
 
 App g_app = {};
-int g_stripRows = 0, g_strips = 0;
+Hooks g_hooks = {};
+int g_stripRows = 0;
+// The rows of the frame being drawn and the number of strips they make: the
+// whole screen unless hooks.frameRows says less
+int g_top = 0, g_bottom = SCREEN_H, g_strips = 0;
 g2::Graphics2D g_gfx[2];  // one 2D context per drawing core
 
 // The strips of a frame are drawn by whichever core takes them first, each
@@ -48,8 +55,8 @@ void drawStrips(int core) {
   for (;;) {
     const int s = g_nextStrip.fetch_add(1, std::memory_order_relaxed);
     if (s >= g_strips) break;
-    const int y = s * g_stripRows;
-    const int rows = std::min(g_stripRows, SCREEN_H - y);
+    const int y = g_top + s * g_stripRows;
+    const int rows = std::min(g_stripRows, g_bottom - y);
     const int idx = g_cur[core];
     g_cur[core] ^= 1;
     // This buffer was pushed two strips ago, and the drain before the
@@ -65,6 +72,46 @@ void drawStrips(int core) {
     // drawn
     out.drain(core);
     out.submit(core, idx, y, rows);
+  }
+}
+
+// The rows of the next frame; every strip is up for taking again
+void beginFrame(bool whole) {
+  int top = 0, bottom = SCREEN_H;
+  if (!whole && g_hooks.frameRows) {
+    g_hooks.frameRows(top, bottom);
+    top = std::clamp(top, 0, SCREEN_H);
+    bottom = std::clamp(bottom, top, SCREEN_H);
+  }
+  g_top = top;
+  g_bottom = bottom;
+  g_strips = (bottom - top + g_stripRows - 1) / g_stripRows;
+  g_nextStrip.store(0, std::memory_order_relaxed);
+}
+
+// hooks.command: the characters that have arrived on the console, complete
+// lines to the application. read() returns at once when there are none (the
+// console's driver is not installed, so it only looks into the receive
+// FIFO), also with no host attached.
+void pollConsole() {
+  static char line[256];
+  static int len = 0;
+  char buf[64];
+  for (;;) {
+    const int n = (int)read(STDIN_FILENO, buf, sizeof(buf));
+    if (n <= 0) break;
+    for (int i = 0; i < n; i++) {
+      const char c = buf[i];
+      if (c == '\n' || c == '\r') {
+        if (len > 0) {
+          line[len] = 0;
+          len = 0;
+          g_hooks.command(line);
+        }
+      } else if (len < (int)sizeof(line) - 1) {
+        line[len++] = c;
+      }
+    }
   }
 }
 
@@ -111,6 +158,12 @@ void *alloc(size_t bytes, bool internal) {
   return p;
 }
 
+void drawFrame() {
+  beginFrame(true);
+  drawStrips(0);
+  panelOut().drain(0);
+}
+
 void run(const App &app) {
   g_app = app;
   const int cores = std::clamp(app.drawCores, 1, 2);
@@ -128,18 +181,23 @@ void run(const App &app) {
   }
 
   g_stripRows = std::clamp(app.stripRows, 1, SCREEN_H);
-  g_strips = (SCREEN_H + g_stripRows - 1) / g_stripRows;
   // The strip buffers first, before anything breaks the internal RAM up
   if (!panelOut().init(M5.Display, SCREEN_W, SCREEN_H, 1, g_stripRows, cores)) {
     halt("panel output failed");
   }
   for (int i = 0; i < cores; i++) {
     const size_t bytes = g2::Graphics2D::arenaBytes(ARENA2D_SCRATCH_BYTES);
-    void *arena = alloc(bytes, true);
+    void *arena = alloc(bytes, !app.contextArenasInPsram);
     if (!arena || !g_gfx[i].init(arena, bytes)) halt("no memory for the 2D context");
   }
 
+  // The panel and the contexts are ready: setup() may call drawFrame()
   app.setup(SCREEN_W, SCREEN_H);
+  if (app.hooks) g_hooks = *app.hooks;
+  // The console must never make the frame loop wait
+  if (g_hooks.command) fcntl(STDIN_FILENO, F_SETFL, fcntl(STDIN_FILENO, F_GETFL) | O_NONBLOCK);
+  // update() of the next frame overlaps the drawing of the current one
+  const bool pipelined = g_hooks.present && cores == 2;
 
   g_mainTask = xTaskGetCurrentTaskHandle();
   // Pinned to the core app_main does not run on (it runs on core 0)
@@ -148,7 +206,7 @@ void run(const App &app) {
     halt("worker task not created");
   }
   std::printf("board: %dx%d, %d strips of %d rows, %d core(s); internal RAM free %u, PSRAM free %u\n",
-              SCREEN_W, SCREEN_H, g_strips, g_stripRows, cores,
+              SCREEN_W, SCREEN_H, (SCREEN_H + g_stripRows - 1) / g_stripRows, g_stripRows, cores,
               (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
               (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 
@@ -156,21 +214,44 @@ void run(const App &app) {
   int64_t prev = start, logSince = start, updateUs = 0;
   int frames = 0;
   bool first = true;
-  for (;;) {
+  g_drawUs[0] = g_drawUs[1] = 0;
+  // The input, the console and update() of the application
+  const auto update = [&] {
     const int64_t t0 = esp_timer_get_time();
     M5.update();
+    if (g_hooks.command) pollConsole();
     app.update((float)(t0 - start) * 1e-6f, first ? 0.0f : (float)(t0 - prev) * 1e-6f, Input{pollTouch(), 0});
     first = false;
     prev = t0;
-    const int64_t t1 = esp_timer_get_time();
-    updateUs += t1 - t0;
-
+    updateUs += esp_timer_get_time() - t0;
+  };
+  // Pipelined, every turn of the loop draws the frame presented; the first
+  // one is made here
+  if (pipelined) {
+    update();
+    g_hooks.present();
+  }
+  for (;;) {
     // The last strip of each queue is still going out when the next frame
     // starts; its first strip takes the other buffer
-    g_nextStrip.store(0, std::memory_order_relaxed);
-    if (cores == 2) xTaskNotifyGive(g_workerTask);
-    drawStrips(0);
-    if (cores == 2) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if (pipelined) {
+      // Core 1 draws the frame presented while core 0 builds the next one
+      // and then takes what strips are left
+      beginFrame(false);
+      xTaskNotifyGive(g_workerTask);
+      update();
+      drawStrips(0);
+      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+      // No draw() is running now
+      g_hooks.present();
+    } else {
+      update();
+      if (g_hooks.present) g_hooks.present();
+      beginFrame(false);
+      if (cores == 2) xTaskNotifyGive(g_workerTask);
+      drawStrips(0);
+      if (cores == 2) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    }
     frames++;
 
     const int64_t t2 = esp_timer_get_time();
@@ -186,7 +267,7 @@ void run(const App &app) {
     }
     // A frame that takes no time must not starve the other tasks (Wi-Fi,
     // the idle task) of core 0
-    vTaskDelay(1);
+    if (!app.noFrameYield) vTaskDelay(1);
   }
 }
 

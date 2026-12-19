@@ -4,7 +4,7 @@
 // XPT2046, the resistive touch controller (one point), on SPI3_HOST. Pressed
 // is what both PENIRQ and the pressure say; a position is the median of a few
 // readings, turned into pixels by the calibration (touch_calib.hpp). After
-// ShapoGFX's example/cyd/components/cyd_board/touch_xpt2046.hpp.
+// ShapoGFX 1.26.0's example/cyd/components/cyd_board/touch_xpt2046.hpp.
 
 #include <driver/spi_master.h>
 

@@ -8,7 +8,7 @@ touch XPT2046), ESP-IDF 5.5. It started as a copy of `starter/cyd` of
 rewrite `README.md` and the first paragraph of this file to describe it.
 
 The panel driver, the touch calibration and the frame loop were ported from
-`example/cyd` of ShapoGFX, which runs on this board. The starter itself has been built
+`example/cyd` of ShapoGFX 1.26.0, which runs on this board. The starter itself has been built
 and previewed, but as of 2026-12-19 **not run on a board**: the RAM figures below are
 derived from the build, not measured, and there is no measured frame rate. The log
 prints the real figures (`board: ... RAM free N, largest block M`); trust those.
@@ -26,7 +26,8 @@ https://github.com/shapoco/shapo-gfx.
 | `app/config.hpp` | `DRAW_CORES` and `STRIP_ROWS` | To tune |
 | `main/main.cpp` | Entry point on the board. Board-only services (Wi-Fi, HTTP, time, sensors) start here. | When the app needs such services |
 | `host/main.cpp` | Entry point of the preview on the PC | When `app.hpp` gains platform functions or inputs |
-| `components/board/` | Panel output (SPI, strip ring), touch and its calibration, frame loop, the linker fragment that puts the 3D renderer in IRAM | No |
+| `web/` | The same application for a browser (`make -C web`, needs Emscripten): `web/site/` is a page that runs it. `make -C web check` runs it in Node. | No (`web/Makefile` for ShapoGFX options) |
+| `components/board/` | Panel output (SPI, strip ring), touch and its calibration, frame loop, serial console, the linker fragment that puts the 3D renderer in IRAM | No |
 | `sdkconfig.defaults`, `host/CMakeLists.txt` | Build options, kept in step with each other | For ShapoGFX options |
 
 ## Loop
@@ -34,7 +35,7 @@ https://github.com/shapoco/shapo-gfx.
 1. Write the application in `app/`.
 2. `./preview.sh -t 5 out.png` builds it for the PC and writes the frame at 5 seconds.
    **Open the PNG and look at it.** `./preview.sh -n 4 -i 2 out.png` writes four frames
-   2 seconds apart (`-g 2` puts them on one sheet, two per row; `-a` makes one animated PNG); `-p X,Y` holds a touch down, `-b LA` buttons; `-c 2026-12-19T21:00` sets the clock.
+   2 seconds apart (`-g 2` puts them on one sheet, two per row; `-a` makes one animated PNG); `-p X,Y` holds a touch down, `-b LA` buttons; `-c 2026-12-19T21:00` sets the clock. `-z WxH` sets another screen size, `-x 'LINE'` sends a line to `app::hooks.command`, `-o X,Y` is a mouse hovering.
    Repeat until the picture is right. When the screen depends on data (weather, sensor
    values), add options to `host/main.cpp` that feed sample data, and look at each case.
 3. `./build.sh` builds the firmware (ESP-IDF from `$IDF_PATH`, default `~/esp/esp-idf`).
@@ -107,6 +108,30 @@ not run.
   state must be indexed by `core`, and a `Graphics3D` needs
   `Config::renderContexts = 2`. The second core costs about 26 KB of RAM (its 2D
   context and the stack of its task).
+
+## What the board layer does with `app::hooks`
+
+All five optional entry points of `app.hpp` are implemented (`components/board/board.hpp`
+has the details); with none set the frame loop is the plain one.
+
+- `command`: lines typed on the serial console (UART0, where the log goes;
+  `./monitor.sh`). The receiver is polled once per frame without a driver, so what
+  arrives during one frame must fit the UART's FIFO of 128 bytes: send a line at a time.
+- `present`: with `DRAW_CORES = 2`, `update()` of the next frame runs on core 0 while
+  core 1 already draws the current one; otherwise `update()`, `present()`, then draw.
+- `frameRows`: only the rows asked for are drawn and sent.
+- `beginStream` / `drawStream`: the panel is fed by a `StripQueue`, so stream rendering
+  works (`drawStream()` runs on every drawing core).
+- `platform::drawFrame()` works from inside `app::setup()` (on one core).
+
+`main/main.cpp` passes a few more choices to the board when `app/config.hpp` defines
+them as macros (none is needed; `board::App` in `board.hpp` describes each):
+`APP_CONFIG_PORTRAIT 1` (240x320 upright), `APP_CONFIG_STRIPS n` (strips of the
+ring), `APP_CONFIG_TURN_ROWS n` (both cores draw every strip together, n rows at a
+time: for a ring of two tall strips), `APP_CONFIG_ARENA2D_BYTES n` (the 2D arena per
+core; -1: none), `APP_CONFIG_NO_FRAME_YIELD 1` (no tick of sleep after each frame: up to
+1 ms per frame faster, but tasks of priority 0 and 1 on core 0 hardly run).
+`demo/demo3d/cyd` and `demo/shader3d/cyd` of sgfx-examples use these.
 
 ## Options of ShapoGFX
 

@@ -15,6 +15,7 @@
 #include <ctime>
 
 #include "shapoco/gfx2d/graphics2d.hpp"
+#include "shapoco/gfx2d/strip_queue.hpp"
 
 #include "config.hpp"  // DRAW_CORES, STRIP_ROWS: the choices that depend on the board
 
@@ -22,7 +23,9 @@ namespace app {
 
 struct Pointer {
   bool down;     // touched now
-  int16_t x, y;  // in screen pixels, valid while down
+  int16_t x, y;  // in screen pixels, valid while down or hover
+  bool hover;    // a mouse over the screen with no button down (the web
+                 // build only; a touch panel never hovers)
 };
 
 // Bits of Frame::buttons. A board reports the ones it has (see its
@@ -57,6 +60,40 @@ void update(const Frame &frame);
 // last time on this core.
 void draw(shapoco::gfx2d::Graphics2D &g, int y, int rows, int core);
 
+// Optional entry points. An application that wants one assigns it in
+// setup(); what stays nullptr is not used. The three functions above are all
+// most applications need.
+struct Hooks {
+  // A line of text for the application: typed on the serial console of the
+  // board, given to the preview with -x and to the web page with ?x=. For
+  // test and measurement parameters (hold a camera, choose a scene). Called
+  // between frames, like update().
+  void (*command)(const char *line);
+
+  // With this set, update() builds the NEXT frame and may run while draw()
+  // calls of the previous frame are still running on another core; present()
+  // is then called once no draw() is running, and makes what update() built
+  // the frame that draw() draws. An application that keeps its scene in two
+  // copies gains the time of update() on boards with two cores. Without it
+  // update() never overlaps draw().
+  void (*present)();
+
+  // The rows that can differ from the previous frame, [top, bottom), which
+  // come in as the whole screen. A board that can send part of a frame
+  // draws and sends only those; others ignore it.
+  void (*frameRows)(int &top, int &bottom);
+
+  // Stream rendering (Graphics3D::beginStream()): instead of being asked
+  // for strips by draw(), the renderer takes strips from the board's queue
+  // itself. Boards whose panel is fed by a StripQueue call beginStream()
+  // after update() and, when it returns true, drawStream() once on every
+  // drawing core in place of the draw() calls of the frame; other platforms
+  // (and a false return) use draw().
+  bool (*beginStream)(shapoco::gfx2d::StripQueue &queue);
+  void (*drawStream)(shapoco::gfx2d::Graphics2D &g, int core);
+};
+inline Hooks hooks = {};
+
 }  // namespace app
 
 // What the application may ask of the platform it runs on
@@ -78,6 +115,11 @@ void *alloc(size_t bytes, Memory kind);
 // one). Use this and
 // not std::time(), so that the preview can show any moment (-c).
 bool localTime(std::tm &out);
+
+// Draws and shows a frame now, by calls of app::draw(): for a progress
+// display from inside app::setup() when it takes seconds (a board shows
+// nothing until setup() returns otherwise). Not for use after setup().
+void drawFrame();
 
 }  // namespace platform
 

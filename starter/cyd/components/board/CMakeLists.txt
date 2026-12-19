@@ -3,10 +3,10 @@
 # calibration kept in NVS, and the frame loop. linker.lf puts ShapoGFX's 3D
 # renderer in IRAM.
 idf_component_register(
-    SRCS "board.cpp" "device.cpp" "panel_spi.cpp" "touch_xpt2046.cpp" "touch_calib.cpp"
+    SRCS "board.cpp" "console.c" "device.cpp" "panel_spi.cpp" "touch_xpt2046.cpp" "touch_calib.cpp"
     INCLUDE_DIRS "."
     REQUIRES shapo-gfx
-    PRIV_REQUIRES esp_driver_spi esp_driver_gpio esp_timer nvs_flash
+    PRIV_REQUIRES esp_driver_spi esp_driver_gpio esp_timer nvs_flash hal soc
     LDFRAGMENTS "linker.lf"
 )
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra)

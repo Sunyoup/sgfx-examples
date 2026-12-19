@@ -1,0 +1,12 @@
+# demo3d on the PC: frames as PNG files (../preview.sh)
+#   -DDEMO3D_STREAM=1   draw through the strip queue, as the boards that
+#                       stream do (the picture is the same)
+cmake_minimum_required(VERSION 3.16)
+project(preview CXX)
+set(SCREEN_W 480)
+set(SCREEN_H 320)
+set(SHAPOGFX3D_SHADER 1 CACHE STRING "" FORCE)
+if(DEMO3D_STREAM)
+  set(DEMO_DEFINITIONS DEMO3D_STREAM=1)
+endif()
+include(../../host.cmake)

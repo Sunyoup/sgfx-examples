@@ -26,7 +26,8 @@ https://github.com/shapoco/shapo-gfx.
 | `app/config.hpp` | `DRAW_CORES` and `STRIP_ROWS` | To tune |
 | `main/main.cpp` | Entry point on the board. Board-only services (Wi-Fi, HTTP, time, sensors) start here. | When the app needs such services |
 | `host/main.cpp` | Entry point of the preview on the PC | When `app.hpp` gains platform functions or inputs |
-| `components/board/` | Panel output, touch, frame loop | No |
+| `web/` | The same application for a browser (`make -C web`, needs Emscripten): `web/site/` is a page that runs it. `make -C web check` runs it in Node. | No (`web/Makefile` for ShapoGFX options) |
+| `components/board/` | Panel output, touch, serial console, frame loop | No |
 | `sdkconfig.defaults`, `host/CMakeLists.txt` | Build options, kept in step with each other | For ShapoGFX options |
 
 ## Loop
@@ -34,7 +35,7 @@ https://github.com/shapoco/shapo-gfx.
 1. Write the application in `app/`.
 2. `./preview.sh -t 5 out.png` builds it for the PC and writes the frame at 5 seconds.
    **Open the PNG and look at it.** `./preview.sh -n 4 -i 2 out.png` writes four frames
-   2 seconds apart (`-g 2` puts them on one sheet, two per row; `-a` makes one animated PNG); `-p X,Y` holds a touch down, `-b LA` buttons; `-c 2026-12-19T21:00` sets the clock.
+   2 seconds apart (`-g 2` puts them on one sheet, two per row; `-a` makes one animated PNG); `-p X,Y` holds a touch down, `-b LA` buttons; `-c 2026-12-19T21:00` sets the clock. `-z WxH` sets another screen size, `-x 'LINE'` sends a line to `app::hooks.command`, `-o X,Y` is a mouse hovering.
    Repeat until the picture is right. When the screen depends on data (weather, sensor
    values), add options to `host/main.cpp` that feed sample data, and look at each case.
 3. `./build.sh` builds the firmware (ESP-IDF from `$IDF_PATH`, default `~/esp/esp-idf`).
@@ -105,6 +106,26 @@ not run.
   state must be indexed by `core`, and a `Graphics3D` needs
   `Config::renderContexts = 2`.
 
+## Optional entry points (`app::hooks`) on this board
+
+An application assigns them in `app::setup()`; `app.hpp` says what each is for.
+
+- `command`: lines typed in `./monitor.sh` (the USB serial console) reach it, read
+  without waiting once per frame before `update()`.
+- `present`: with `DRAW_CORES = 2`, `update()` of the next frame runs on core 0 while
+  core 1 already draws the current one; `present()` is called when no `draw()` runs.
+- `frameRows`: only those rows are drawn and sent; the panel keeps the others.
+- `beginStream` / `drawStream`: ignored (the panel output is not a `StripQueue`);
+  `draw()` is always used.
+- `platform::drawFrame()` works inside `setup()`: the panel is up by then.
+
+`main/main.cpp` also passes two options of the board layer, which a `config.hpp`
+turns on with `#define APP_CONFIG_NO_FRAME_YIELD 1` (no sleep to the next tick after
+each frame: half a millisecond per frame, taken from the other tasks of core 0) and
+`#define APP_CONFIG_CONTEXT_ARENAS_IN_PSRAM 1` (the scratch memory of the 2D
+contexts, some 17 KB per drawing core, out of the internal RAM). See `board::App` in
+`components/board/board.hpp`.
+
 ## Options of ShapoGFX
 
 Options are set in two places that must agree: `sdkconfig.defaults` (board,
@@ -129,7 +150,7 @@ custom shaders need `CONFIG_SHAPOGFX3D_SHADER=y` and `SHAPOGFX3D_SHADER` 1. Dele
   internals. Do not bump them casually. These versions know the panels of the Tab5
   that M5GFX 0.2.25 detects (in its source: ILI9881C with a GT911 touch controller,
   ST7121 / ST7123 with the touch in the panel controller); the frame loop was checked
-  in ShapoGFX's `example/m5tab5/demorig`, on which unit is not recorded here.
+  in ShapoGFX 1.26.0's `example/m5tab5/demorig`, on which unit is not recorded here.
 - **Old chip revisions:** `sdkconfig.defaults` allows ESP32-P4 revisions below v3
   (`CONFIG_ESP32P4_SELECTS_REV_LESS_V3`), which the Tab5 units seen so far need; the
   flash is left at the default speed for the same reason.

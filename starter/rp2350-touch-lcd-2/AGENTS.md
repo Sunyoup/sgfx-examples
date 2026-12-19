@@ -17,10 +17,11 @@ https://github.com/shapoco/shapo-gfx.
 | Path | What | Edit? |
 |---|---|---|
 | `app/` | The application: everything that is drawn. ShapoGFX and standard C++ only. Every `.cpp` here is built for the board and for the preview. | **Yes, this is the work** |
-| `app/app.hpp` | The three entry points (`setup`, `update`, `draw`) and what the app may ask of the platform | Extend as needed |
-| `app/config.hpp` | `DRAW_CORES` and `STRIP_ROWS` | To tune |
+| `app/app.hpp` | The three entry points (`setup`, `update`, `draw`), the optional ones (`app::hooks`) and what the app may ask of the platform | Extend as needed |
+| `app/config.hpp` | `DRAW_CORES` and `STRIP_ROWS`; optionally the board options below | To tune |
 | `main/main.cpp` | Entry point on the board. Board-only services (timers, sensors on the I2C bus, setting the clock) start here. | When the app needs such services |
 | `host/main.cpp` | Entry point of the preview on the PC | When `app.hpp` gains platform functions or inputs |
+| `web/` | The same application for a browser (`make -C web`, needs Emscripten): `web/site/` is a page that runs it. `make -C web check` runs it in Node. | No (`web/Makefile` for ShapoGFX options) |
 | `board/` | Clocks, panel output, touch, post-mortem diagnostics, frame loop, the board header with the pins | No |
 | `CMakeLists.txt`, `host/CMakeLists.txt` | Build files; the options of ShapoGFX, kept in step with each other | For ShapoGFX options, SDK libraries |
 
@@ -29,7 +30,7 @@ https://github.com/shapoco/shapo-gfx.
 1. Write the application in `app/`.
 2. `./preview.sh -t 5 out.png` builds it for the PC and writes the frame at 5 seconds.
    **Open the PNG and look at it.** `./preview.sh -n 4 -i 2 out.png` writes four frames
-   2 seconds apart (`-g 2` puts them on one sheet, two per row; `-a` makes one animated PNG); `-p X,Y` holds a touch down, `-b LA` buttons; `-c 2026-12-19T21:00` sets the clock.
+   2 seconds apart (`-g 2` puts them on one sheet, two per row; `-a` makes one animated PNG); `-p X,Y` holds a touch down, `-b LA` buttons; `-c 2026-12-19T21:00` sets the clock. `-z WxH` sets another screen size, `-x 'LINE'` sends a line to `app::hooks.command`, `-o X,Y` is a mouse hovering.
    Repeat until the picture is right. When the screen depends on data (weather, sensor
    values), add options to `host/main.cpp` that feed sample data, and look at each case.
 3. `./build.sh` builds the firmware, `build/app.uf2` and `build/app.elf` (Pico SDK from
@@ -104,6 +105,34 @@ not run.
   state must be indexed by `core`, and a `Graphics3D` needs
   `Config::renderContexts = 2`. `DRAW_CORES = 1` leaves core 1 to the application.
 
+## What the board layer does with `app::hooks` and `config.hpp`
+
+- `hooks.command`: lines typed on the USB console (typed into `monitor.sh`, which
+  sends them to the board) are read without blocking, between
+  frames, and passed without their line end (255 characters at most). Read only when
+  the hook is set.
+- `hooks.present`: called right after `update()`. The frame loop does not run
+  `update()` while the other core draws, so the hook gains nothing here.
+- `hooks.frameRows`: only the rows it returns are drawn and sent (one window of the
+  panel per frame).
+- `hooks.beginStream` / `drawStream`: used with the ring of strips (the default); when
+  `beginStream()` returns true each drawing core calls `drawStream()` once instead of
+  `draw()` per strip.
+- `platform::drawFrame()` draws and sends a frame on core 0 from inside `setup()`.
+- Board options, as `#define`s in `app/config.hpp` (read by `main/main.cpp`, described
+  at `board::App` in `board/board.hpp`); none is needed:
+  `APP_CONFIG_STRIPS` (default 0: the ring of 8 strips; 3 to 32: a ring of that many;
+  2: two buffers of `STRIP_ROWS` rows that take turns, each strip drawn by both cores at
+  once, for pictures that are faster in tall strips: use e.g. `STRIP_ROWS = 60`),
+  `APP_CONFIG_TURN_ROWS` (with 2 strips: the cores take this many rows at a time instead
+  of half a strip each), `APP_CONFIG_PORTRAIT 1` (the screen upright, 240x320: also
+  change `SCREEN_W` / `SCREEN_H` in `host/CMakeLists.txt`), `APP_CONFIG_TOUCH 0` (the
+  touch controller is not read), `APP_CONFIG_ARENA2D_BYTES n` (the size of each core's
+  2D arena instead of the state stack plus 16 KB of scratch memory; negative: none).
+- `board/CMakeLists.txt` keeps more code or constant data of the application in RAM
+  when the project sets `BOARD_CODE_IN_RAM_FILES` / `BOARD_RODATA_IN_RAM_FILES` before
+  `board_setup()` (patterns such as `*app/shaders.cpp.o`).
+
 ## Options of ShapoGFX
 
 Options are set in two places that must agree: `CMakeLists.txt` (board) and
@@ -122,7 +151,7 @@ Options are set in two places that must agree: `CMakeLists.txt` (board) and
   accessible RP-series devices in BOOTSEL mode". Attach the "RP2350 Boot" device
   (`usbipd.exe attach --wsl --busid ...`) and run `run.sh` again.
 - **Nothing here was run on the board from this starter** as of 2026-12-19: it builds,
-  and `board/` is the panel, touch, clock and frame loop code of ShapoGFX's
+  and `board/` is the panel, touch, clock and frame loop code of ShapoGFX 1.26.0's
   `example/rp2common/`, whose demos ran on this board. Say that yours is untested
   unless it ran on the board.
 - **No network.** The board has no radio and no Ethernet.

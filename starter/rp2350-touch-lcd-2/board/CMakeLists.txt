@@ -1,7 +1,7 @@
 # Board glue for the Waveshare RP2350-Touch-LCD-2: clocks, the panel
 # (ST7789T3 on SPI, written by DMA), the touch controller (CST816D), the
 # post-mortem diagnostics and the frame loop. After example/rp2common/ of
-# ShapoGFX. Added by ../CMakeLists.txt after pico_sdk_init() and after
+# ShapoGFX 1.26.0. Added by ../CMakeLists.txt after pico_sdk_init() and after
 # ShapoGFX (the target shapogfx):
 #
 #   add_subdirectory(board)
@@ -13,6 +13,14 @@
 #   -DBOARD_LCD_FLIP=ON        turn the screen by 180 degrees
 #   -DBOARD_STDIO_UART=ON      log to UART0 (GP0/GP1) instead of USB
 #   -DBOARD_CODE_IN_RAM=OFF    the 3D renderer's code in flash (saves RAM)
+#
+# A project may name more object files to keep in RAM before it calls
+# board_setup(), as patterns of a linker script's EXCLUDE_FILE:
+#   set(BOARD_CODE_IN_RAM_FILES *app/shaders.cpp.o)   their code, when
+#                              BOARD_CODE_IN_RAM is on (code that runs for
+#                              every pixel, next to the renderer's)
+#   set(BOARD_RODATA_IN_RAM_FILES *app/textures.cpp.o)  their constant data
+#                              (textures read for every pixel)
 #   -DBOARD_SYS_KHZ=...        system clock (default 250000)
 #   -DBOARD_FLASH_CLKDIV=...   flash clock = clk_sys / n (default 3)
 #   -DBOARD_LCD_BAUD=...       SPI clock of the panel (default 62500000)
@@ -96,7 +104,11 @@ function(board_setup target)
     endif()
     pico_add_extra_outputs(${target})
     if(BOARD_CODE_IN_RAM)
-        board_code_in_ram(${target} *libshapogfx.a:gfx3d.cpp.o *libshapogfx.a:scene.cpp.o)
+        board_code_in_ram(${target} *libshapogfx.a:gfx3d.cpp.o *libshapogfx.a:scene.cpp.o
+            ${BOARD_CODE_IN_RAM_FILES})
+    endif()
+    if(BOARD_RODATA_IN_RAM_FILES)
+        board_rodata_in_ram(${target} ${BOARD_RODATA_IN_RAM_FILES})
     endif()
 endfunction()
 
@@ -122,4 +134,27 @@ function(board_code_in_ram target)
     string(REPLACE "${RULE_START}" "*(EXCLUDE_FILE(${PATTERNS} *libgcc.a:" TEXT "${TEXT}")
     file(WRITE ${DIR}/default_text_excludes.incl "${TEXT}")
     pico_add_linker_script_override_path(${target} ${DIR} FILES default_text_excludes.incl)
+endfunction()
+
+# The same for the read-only data of some object files: it is left out of
+# the flash .rodata rule (the SDK's default_rodata_excludes.incl), so the
+# catch-all *(.rodata*) of .data takes it. For tables and textures that are
+# read for every pixel: through the 16 KB XIP cache they push each other
+# out.
+function(board_rodata_in_ram target)
+    string(JOIN " " PATTERNS ${ARGN})
+    set(RULE_START "*(EXCLUDE_FILE(*libgcc.a:")
+    set(DIR ${CMAKE_CURRENT_BINARY_DIR}/${target}_rodata_in_ram)
+    set(SRC ${PICO_SDK_PATH}/src/rp2_common/pico_standard_link/script_include/default_rodata_excludes.incl)
+    if(NOT EXISTS ${SRC})
+        message(FATAL_ERROR "board_rodata_in_ram needs Pico SDK 2.3 or later")
+    endif()
+    file(READ ${SRC} TEXT)
+    string(FIND "${TEXT}" "${RULE_START}" FOUND)
+    if(FOUND EQUAL -1)
+        message(FATAL_ERROR "board_rodata_in_ram: ${SRC} has no ${RULE_START} rule")
+    endif()
+    string(REPLACE "${RULE_START}" "*(EXCLUDE_FILE(${PATTERNS} *libgcc.a:" TEXT "${TEXT}")
+    file(WRITE ${DIR}/default_rodata_excludes.incl "${TEXT}")
+    pico_add_linker_script_override_path(${target} ${DIR} FILES default_rodata_excludes.incl)
 endfunction()

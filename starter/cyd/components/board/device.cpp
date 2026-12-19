@@ -22,7 +22,7 @@ namespace g2 = shapoco::gfx2d;
 
 namespace {
 
-// (the names ShapoGFX's example/cyd uses: a board calibrated there stays so)
+// (the names ShapoGFX 1.26.0's example/cyd uses: a board calibrated there stays so)
 constexpr const char *NVS_NAMESPACE = "cyd", *NVS_KEY = "calib";
 
 // A finger on the screen for this long at the start asks for a calibration;

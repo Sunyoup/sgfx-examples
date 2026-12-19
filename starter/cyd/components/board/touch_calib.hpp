@@ -8,7 +8,7 @@
 // four palettes: the one that looks right tells inversion and color order.
 // It draws with ShapoGFX only; storing the result, reading the touch panel
 // and setting the display is up to the caller (device.cpp). Board glue: an
-// application does not need to change this file. A copy of ShapoGFX's
+// application does not need to change this file. A copy of ShapoGFX 1.26.0's
 // example/cyd/components/cyd_board/touch_calib.hpp.
 
 #include <cstddef>

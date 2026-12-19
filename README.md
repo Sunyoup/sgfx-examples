@@ -1,14 +1,20 @@
 # sgfx-examples
 
-Starters and examples for [ShapoGFX](https://github.com/shapoco/shapo-gfx), a 2D/3D
-graphics library for embedded systems.
+Starters, demos and examples for [ShapoGFX](https://github.com/shapoco/shapo-gfx), a
+2D/3D graphics library for embedded systems.
+
+Live demos in the browser: [Graphics2D](https://shapoco.github.io/sgfx-examples/demo2d/),
+[2D Rig](https://shapoco.github.io/sgfx-examples/demorig/),
+[Graphics3D](https://shapoco.github.io/sgfx-examples/demo3d/),
+[Shaders](https://shapoco.github.io/sgfx-examples/shader3d/),
+[Grassland3D](https://shapoco.github.io/sgfx-examples/grassland3d/).
 
 ## Starters
 
 A starter is a self-contained project for one board: the panel output, the frame
 loop, the build files, a small application to replace, and a preview that runs the
-application on the PC and writes PNG files. Copy the directory and write your
-application in its `app/`.
+application on the PC and writes PNG files (and, with Emscripten, builds it as a web
+page). Copy the directory and write your application in its `app/`.
 
 | Starter | Board | Framework | Screen and input | Run on the board |
 |---|---|---|---|---|
@@ -20,11 +26,38 @@ application in its `app/`.
 | [starter/picosystem](starter/picosystem/) | Pimoroni PicoSystem (RP2040) | Pico SDK | 240x240, D-pad and four buttons | built only |
 
 All of them refer to the library through the environment variable `SHAPOGFX_PATH`,
-which points at a clone of https://github.com/shapoco/shapo-gfx.
+which points at a clone of https://github.com/shapoco/shapo-gfx (version 1.26 or
+newer).
 
-The application interface, the sample application and the preview are the same files
-in every starter; their master copies are in [starter/common](starter/common/), and
-`starter/sync.sh` copies them into the starters.
+The application interface, the sample application, the preview and the web build are
+the same files in every starter; their master copies are in
+[starter/common](starter/common/), and `starter/sync.sh` copies them into the starters
+and the demos.
+
+## Demos
+
+The demos of the library: what its live demos and its measurements run. Each is an
+application behind the same interface as a starter's (`demo/<name>/app/`), with a
+preview on the PC (`host/`), a web build (`web/`, published from [docs/](docs/)) and
+projects for boards (`demo/<name>/<board>/`), which use the board layer of the
+starter of that board in place.
+
+| Demo | What | Boards |
+|---|---|---|
+| [demo/demo2d](demo/demo2d/) | The Graphics2D API: shapes, images, blending, text | RP2350-Touch-LCD-2 |
+| [demo/demorig](demo/demorig/) | A character animated with a 2D rig, zoom and scroll | CoreS3, Tab5, RP2350-Touch-LCD-2 |
+| [demo/demo3d](demo/demo3d/) | Four 3D scenes shown in turn | CYD, RP2350-Touch-LCD-2, PicoSystem |
+| [demo/shader3d](demo/shader3d/) | Custom shaders on a cube, a sphere and a torus | CYD, RP2350-Touch-LCD-2 |
+| [demo/grassland3d](demo/grassland3d/) | A grassland under a summer sky | CoreP4X, CoreS3 |
+
+```sh
+cd demo/demo3d
+./preview.sh -t 5 shot.png        # a frame as a PNG, on the PC
+make -C web                       # the web page's .wasm into docs/demo3d/ (needs Emscripten)
+cd cyd && ./build.sh              # a board project
+```
+
+`demo/cover/` renders the cover animation of the library's README.
 
 ## Examples
 

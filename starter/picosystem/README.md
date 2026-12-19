@@ -9,7 +9,7 @@ your application in `app/`.
 The sample application shows a turning cube and torus (3D, in the library's
 fixed-point build) under a clock in outlined text (2D), drawn by both cores in strips
 of 8 rows that a DMA channel streams to the panel through a ring of 6 buffers; the
-direction buttons tilt the camera. The board code (`board/`) is that of ShapoGFX's
+direction buttons tilt the camera. The board code (`board/`) is that of ShapoGFX 1.26.0's
 `example/picosystem/demo3d/`, which ran on the board; this starter itself has been
 built and previewed, and not yet run on the board (2026-12-19).
 
@@ -31,7 +31,8 @@ Without a debug probe: hold X while switching the PicoSystem on and copy
 | `app/` | The application (`setup`, `update`, `draw`); ShapoGFX and standard C++ only |
 | `main/` | Entry point on the board; board services (timers, the piezo, the clock) go here |
 | `host/` | Entry point of the PC preview, which writes PNG files |
-| `board/` | Clock, panel, buttons, frame loop |
+| `web/` | The same application for a browser: `make -C web` (Emscripten) writes a page into `web/site/` |
+| `board/` | Clock, panel, buttons, frame loop (also the optional `app::hooks`: console commands, partial frames, stream rendering) |
 
 [AGENTS.md](AGENTS.md) has the rules of the application code and the pitfalls of the
 board, written for coding agents and useful to people as well.

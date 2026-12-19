@@ -21,3 +21,8 @@ tmp.*/
 managed_components/
 sdkconfig
 sdkconfig.old
+
+# PC preview of the starters
+build_host/
+build_host.log
+preview*.png

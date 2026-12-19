@@ -7,7 +7,7 @@ M5Stack CoreS3 で動かす小さなサンプルです。灰色の画面に子�
 
 - タッチ入力とディスプレイへの転送は M5Unified / M5GFX
 - アニメーションとフキダシの描画は ShapoGFX (`Graphics2D` と `rig::Instance`)
-- 子猫は `assets/kitty/` の DragonBones データを ShapoGFX の `dbones2cpp` で C++ に
+- 子猫は `../assets/kitty/` の DragonBones データを ShapoGFX の `dbones2cpp` で C++ に
   変換したもの (`main/kitty_*.hpp`、コミット済み)
 
 ## ファイル
@@ -67,7 +67,7 @@ CMake のキャッシュ (`build/`) に残るので、戻すときも明示し�
 
 ## 素材の再生成
 
-`assets/kitty/` を変更したときは `gen_kitty.sh` で `main/kitty_*.hpp` を作り直します。
+`../assets/kitty/` を変更したときは `gen_kitty.sh` で `main/kitty_*.hpp` を作り直します。
 `dbones2cpp` には Pillow と numpy が要ります。
 
 ```sh

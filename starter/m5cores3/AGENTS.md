@@ -1,0 +1,144 @@
+# Working in this project (for coding agents)
+
+A ShapoGFX application for the **M5Stack CoreS3** (ESP32-S3, 320x240 touch panel on
+SPI, 8 MB PSRAM), ESP-IDF 5.5. It started as a copy of `starter/m5cores3` of
+[sgfx-examples](https://github.com/shapoco/sgfx-examples), whose sample application
+(a turning cube under a clock) is to be replaced. Once the project is something else,
+rewrite `README.md` and the first paragraph of this file to describe it.
+
+Read `$SHAPOGFX_PATH/AGENTS.md` first: what the library can and cannot do, where its
+documentation is, and recipes. `SHAPOGFX_PATH` must point at a clone of
+https://github.com/shapoco/shapo-gfx.
+
+## Layout
+
+| Path | What | Edit? |
+|---|---|---|
+| `app/` | The application: everything that is drawn. ShapoGFX and standard C++ only. Every `.cpp` here is built for the board and for the preview. | **Yes, this is the work** |
+| `app/app.hpp` | The three entry points (`setup`, `update`, `draw`) and what the app may ask of the platform | Extend as needed |
+| `app/config.hpp` | `DRAW_CORES` and `STRIP_ROWS` | To tune |
+| `main/main.cpp` | Entry point on the board. Board-only services (Wi-Fi, HTTP, time, sensors) start here. | When the app needs such services |
+| `host/main.cpp` | Entry point of the preview on the PC | When `app.hpp` gains platform functions or inputs |
+| `components/board/` | Panel output, touch, frame loop | No |
+| `sdkconfig.defaults`, `host/CMakeLists.txt` | Build options, kept in step with each other | For ShapoGFX options |
+
+## Loop
+
+1. Write the application in `app/`.
+2. `./preview.sh -t 5 out.png` builds it for the PC and writes the frame at 5 seconds.
+   **Open the PNG and look at it.** `./preview.sh -n 4 -i 2 out.png` writes four frames
+   2 seconds apart (`-g 2` puts them on one sheet, two per row; `-a` makes one animated PNG); `-p X,Y` holds a touch down, `-b LA` buttons; `-c 2026-12-19T21:00` sets the clock.
+   Repeat until the picture is right. When the screen depends on data (weather, sensor
+   values), add options to `host/main.cpp` that feed sample data, and look at each case.
+3. `./build.sh` builds the firmware (ESP-IDF from `$IDF_PATH`, default `~/esp/esp-idf`).
+   Use the script, not plain `idf.py build`: it reconfigures first, without which a
+   newly added source file is silently left out.
+4. `./run.sh [PORT]` flashes, `./monitor.sh [PORT]` shows the log: frames per second
+   and the time per frame every 5 seconds, plus what the app prints.
+
+If no board is attached, stop after step 3 and say that the firmware was built but
+not run.
+
+## Rules of the application code
+
+- `app::update()` runs once per frame; `app::draw()` runs once per **strip** (12 times
+  per frame with 20 rows), each time clipped to other rows. Compute in `update()`,
+  only read in `draw()`. Drawing calls take screen coordinates.
+- No `malloc` / `new` per frame. Take memory once in `app::setup()` with
+  `platform::alloc()`: `Memory::FAST` for renderer arenas, `Memory::LARGE` for big
+  buffers (off-screen surfaces, decoded pictures).
+  Internal RAM is the scarce one on the ESP32-S3, and everything fast has to share
+  it: the build (`idf.py size`) leaves 250 KB of the
+  chip's 342 KB of data RAM to the heap, and before `setup()` runs the main task's
+  stack (16 KB), the strip buffers (25.6 KB with one drawing core, 51.2 KB with two,
+  at 20 rows), a 2D arena per drawing core (16 KB of scratch and its state) and M5Unified have come out of it,
+  with two cores also the second task's stack (16 KB). Measured with this starter
+  (one drawing core, 2026-12-19): 207 KB free once the sample has taken its 48 KB
+  arena, so about 255 KB when `setup()` runs. The log prints it (`internal RAM free`)
+  when the frame loop starts; read it before planning big arenas. For scale: ShapoGFX's
+  grassland3d example had about 35 KB left on this board with two renderer arenas of
+  96 KB and four strip buffers of 10 KB in internal RAM (measured there).
+  The PSRAM (8 MB) is a quad SPI one behind a 64 KB data cache, and slow for anything
+  read or written all over every frame: in ShapoGFX's `example/m5common` (measured
+  there on this board) sorting 1100 triangles took 12 ms with the renderer arena in
+  PSRAM and 0.4 ms with it in internal RAM. So renderer arenas go to `Memory::FAST`,
+  sized by what the scene needs (`Stats`, see `app/app.cpp`), and `Memory::LARGE` is
+  for what is read in order or seldom (pictures, tables). `platform::alloc()` falls
+  back to the other kind when one is full: check the `board: ... bytes in ...` lines
+  of the log for where each block went.
+- Keep `app/` free of ESP-IDF and M5 headers, or the preview stops building. What the
+  app needs from the board (weather data, sensor values, settings) goes through
+  functions declared in `app.hpp`: the app declares e.g.
+  `void app::setWeather(const Weather &)`, `main/` calls it from a task when new data
+  arrived, and `host/main.cpp` calls it with sample data so that the preview shows the
+  same screens. Copy the data under a lock or swap a pointer; `draw()` may be running.
+- Wall-clock time: `platform::localTime()`, not `std::time()`. It is false until the
+  clock is set, so draw something sensible for that case. On the board, `main/` sets the
+  clock (SNTP or the RTC) and the time zone (`setenv("TZ", "JST-9", 1); tzset();`); in
+  the preview, `-c` chooses the moment.
+- Board services start in `startServices()` of `main/main.cpp`, which runs after the
+  board is up (`board::run()` never returns, so code after it never runs).
+- Assets are converted at build time with the tools in `$SHAPOGFX_PATH/bin`
+  (`img2cpp`, `gltf2cpp`, `svg2cpp`). Put sources and a script that regenerates the
+  headers in `assets/`, and the generated files in `app/gen/`. A generated header
+  defines its data (`static const`): include each from exactly one `.cpp`
+  (an `assets.cpp` that exposes pointers), or the data is in flash once per includer.
+- Both builds compile every `.cpp` directly in `app/` (not in subdirectories), so
+  generated headers in `app/gen/` are only compiled where they are included.
+- Fonts: `$SHAPOGFX_PATH/bin/font2cpp --size 18 --size 32 --name Jp --chars-from
+  'app/*.cpp' Font.ttf app/gen/font_jp.hpp` converts a TTF for exactly the characters
+  the sources contain (plus ASCII); include the header wherever text is drawn and
+  `g.setFont(&fonts::Jp32)`. It needs Node.js (it runs `lv_font_conv` through `npx`).
+  Run it again when the strings change; text that arrives at run time needs its
+  characters named with `--chars` or `--range`, and a full CJK range is megabytes.
+- Placing text: `g.setTextAlign(TextAlign::CENTER)` or `RIGHT` makes `drawString(x, y,
+  ...)` center each line on `x` or end it there. The line box of a font is taller
+  than its letters; to center vertically or to fit a box, use the ink box of
+  `g.textMetrics(str)` (`inkX`, `inkY`, `inkWidth`, `inkHeight`).
+- Flash budget: a full-screen 320x240 picture in a 16-bit format is 150 KB. The app
+  partition of this configuration is 1.5 MB, of which the starter takes 0.54 MB; for
+  more, add a `partitions.csv` with a larger factory partition (the flash is 16 MB)
+  and select it in `sdkconfig.defaults`.
+  Or keep pictures compressed: `img2cpp --compress` (typically a fifth to a half
+  of the size) and `shapoco::gfx2d::decompress()` (`shapoco/gfx2d/compressed.hpp`)
+  into memory from `platform::alloc(bytes, Memory::LARGE)` in `setup()`, or when the
+  screen changes (a full-screen picture takes on the order of 0.1 s to expand).
+- Input: this board has a touch panel (`Frame::pointer`, in screen pixels) and no
+  buttons the application sees: `Frame::buttons` is always 0. The power key and the
+  buttons M5Unified offers (`M5.BtnPWR`, `M5.BtnA`...) are not mapped.
+- With `DRAW_CORES = 2` in `app/config.hpp`, `draw()` runs on both cores at once: per-core
+  state must be indexed by `core`, and a `Graphics3D` needs
+  `Config::renderContexts = 2`.
+
+## Options of ShapoGFX
+
+Options are set in two places that must agree: `sdkconfig.defaults` (board,
+`CONFIG_SHAPOGFX...`, see `$SHAPOGFX_PATH/Kconfig`) and `host/CMakeLists.txt` (preview,
+`set(SHAPOGFX... 1 CACHE STRING "" FORCE)` before `add_subdirectory`). For example,
+custom shaders need `CONFIG_SHAPOGFX3D_SHADER=y` and `SHAPOGFX3D_SHADER` 1. Delete
+`sdkconfig` after changing `sdkconfig.defaults`.
+
+## Things that go wrong on this board
+
+- **Network:** the ESP32-S3 has Wi-Fi built in: plain `esp_wifi` (add `esp_wifi`,
+  `esp_netif`, `esp_event`, `nvs_flash` to `PRIV_REQUIRES` of `main/CMakeLists.txt`).
+  Wi-Fi takes its buffers and task stacks from the internal RAM the renderer also
+  wants; how much is not measured here, so read the `internal RAM free` line of the
+  log before and after. No network code has been run with this starter: say that yours
+  is untested unless it ran on the board.
+- **The frame rate is capped by the SPI bus,** not by the drawing: sending a whole
+  frame takes about 31 ms at 40 MHz, which caps it at about 32 frames per second
+  (measured in ShapoGFX's `example/m5common` on this board). A second drawing core
+  helps only when drawing is what takes longer than that.
+- **The SD card slot shares the panel's SPI bus** (in M5GFX's source: GPIO35 is the
+  card's MISO and the panel's D/C in turns), and the board component keeps the bus
+  for itself from the first frame on. An SD card cannot be read while the frame loop
+  runs; reading one in `startServices()` before the first frame is unverified.
+- **M5GFX / M5Unified are pinned to 0.2.36 / 0.2.23** in
+  `components/board/idf_component.yml`: the versions the panel output was checked
+  with in ShapoGFX's examples. Do not bump them casually.
+- **Do not draw with `M5.Display`** once the frame loop runs: the panel belongs to the
+  board component. Everything on screen goes through `app::draw()`.
+- **The watchdog is off** and `update()` / `draw()` run on core 0 (and core 1 with two
+  drawing cores). Long work (HTTP, JSON parsing, file access) belongs in its own
+  FreeRTOS task, never in `update()` or `draw()`.

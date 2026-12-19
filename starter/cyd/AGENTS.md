@@ -49,11 +49,21 @@ https://github.com/shapoco/shapo-gfx.
 If no board is attached, stop after step 3 and say that the firmware was built but
 not run.
 
+The preview does not show what fails on the board alone: whether everything fits the
+internal RAM (this board has no PSRAM, see "Things that go wrong" below), the frame
+rate, stack overflows. After the first run on the board read the log.
+
 ## Rules of the application code
 
 - `app::update()` runs once per frame; `app::draw()` runs once per **strip** (30 times
   per frame with 8 rows), each time clipped to other rows. Compute in `update()`,
   only read in `draw()`. Drawing calls take screen coordinates.
+  Whatever `draw()` does costs once per strip: skip groups of calls whose bounding
+  box misses the rows `[y, y + rows)`, and draw a panel that rarely changes (text,
+  icons, translucent boxes) into an off-screen `ARGB4444` surface when it changes,
+  then `drawImage()` that in `draw()`. Clear such a surface to the panel's color with
+  alpha 0, not to `TRANSPARENT`, or its translucent parts come out darkened
+  (`$SHAPOGFX_PATH/docsrc/gfx2d/surface.rst`, "Caching a translucent overlay").
 - No `malloc` / `new` per frame. Take memory once in `app::setup()` with
   `platform::alloc()`: `Memory::FAST` for renderer arenas, `Memory::LARGE` for big
   buffers (off-screen surfaces, decoded pictures).
@@ -159,6 +169,9 @@ custom shaders need `CONFIG_SHAPOGFX3D_SHADER=y` and `SHAPOGFX3D_SHADER` 1. Dele
   tasks, lwIP, TLS) is **unmeasured** here; expect tens of KB, and more for a TLS
   connection (unverified). Budget for it before sizing arenas: print the free RAM
   (see above) with the network up and connected.
+- **Check that your tasks were created.** `xTaskCreate()` returns `pdPASS` or not;
+  with the RAM taken by the renderer and Wi-Fi, a service task whose stack does not
+  fit is simply not created, and nothing in the log says so.
 - **IRAM is nearly full once Wi-Fi is linked.** `components/board/linker.lf` puts
   ShapoGFX's 3D renderer in IRAM (30 KB; from flash it competes with textures for the
   32 KB flash cache). Without Wi-Fi 40 KB of IRAM remain. With Wi-Fi and the SDK's

@@ -1,7 +1,8 @@
 # Working in this project (for coding agents)
 
 A ShapoGFX application for the **M5Stack Tab5** (ESP32-P4, 1280x720 touch panel,
-PSRAM), ESP-IDF 5.5. It started as a copy of `starter/m5tab5` of
+PSRAM), ESP-IDF 5.5 (built with 5.5.4; 5.5.1 was reported to reject the ESP32-P4
+instructions ShapoGFX uses). It started as a copy of `starter/m5tab5` of
 [sgfx-examples](https://github.com/shapoco/sgfx-examples), whose sample application
 (a turning cube under a clock) is to be replaced. Once the project is something else,
 rewrite `README.md` and the first paragraph of this file to describe it.
@@ -47,11 +48,22 @@ https://github.com/shapoco/shapo-gfx.
 If no board is attached, stop after step 3 and say that the firmware was built but
 not run.
 
+The preview does not show what fails on the board alone: memory that does not fit or
+lands in the wrong place (see "Things that go wrong" below), the frame rate, stack
+overflows. After the first run on the board read the log: the `board:` lines say
+what was allocated where and how much internal RAM is left.
+
 ## Rules of the application code
 
 - `app::update()` runs once per frame; `app::draw()` runs once per **strip** (12 times
   per frame with 30 rows), each time clipped to other rows. Compute in `update()`,
   only read in `draw()`. Drawing calls take screen coordinates.
+  Whatever `draw()` does costs once per strip: skip groups of calls whose bounding
+  box misses the rows `[y, y + rows)`, and draw a panel that rarely changes (text,
+  icons, translucent boxes) into an off-screen `ARGB4444` surface when it changes,
+  then `drawImage()` that in `draw()`. Clear such a surface to the panel's color with
+  alpha 0, not to `TRANSPARENT`, or its translucent parts come out darkened
+  (`$SHAPOGFX_PATH/docsrc/gfx2d/surface.rst`, "Caching a translucent overlay").
 - No `malloc` / `new` per frame. Take memory once in `app::setup()` with
   `platform::alloc()`: `Memory::FAST` for renderer arenas, `Memory::LARGE` for big
   buffers (off-screen surfaces, decoded pictures).
@@ -154,6 +166,33 @@ custom shaders need `CONFIG_SHAPOGFX3D_SHADER=y` and `SHAPOGFX3D_SHADER` 1. Dele
 - **Old chip revisions:** `sdkconfig.defaults` allows ESP32-P4 revisions below v3
   (`CONFIG_ESP32P4_SELECTS_REV_LESS_V3`), which the Tab5 units seen so far need; the
   flash is left at the default speed for the same reason.
+- **Internal RAM with a network.** Wi-Fi through `esp_hosted`, lwIP and TLS take
+  internal RAM, and so do the strip buffers, which the board allocates first in
+  `board::run()`: a network started before it can leave too little for them (the
+  board then stops with `strip buffer (...) did not fit, largest block ...`); one
+  started in `startServices()` gets what is left. On a CoreP4X with Ethernet, Wi-Fi
+  and TLS this was reported to need shorter strips and the 2D context arenas in PSRAM
+  (`APP_CONFIG_CONTEXT_ARENAS_IN_PSRAM`). Print
+  `heap_caps_get_free_size(MALLOC_CAP_INTERNAL)` and
+  `heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)` before and
+  after starting the network.
+- **Stacks of your own tasks.** `xTaskCreate()` takes the stack from internal RAM
+  only, and little may be left once the board and a network are up: a task that does
+  not fit is not created, and nothing says so unless the return value is checked
+  (reported on a CoreP4X with Ethernet and Wi-Fi: 11 KB free in `startServices()`, a
+  12 KB weather task missing). Create service tasks with a stack in PSRAM,
+  `xTaskCreatePinnedToCoreWithCaps(..., MALLOC_CAP_SPIRAM)` (`freertos/idf_additions.h`),
+  and check that the call returns `pdPASS`. Such a stack must not be used while the
+  cache is off, that is during flash writes (NVS, file systems): do those from a task
+  with an internal stack.
+- **The stack of a task that draws must not be in the LP SRAM** (addresses
+  `0x5010xxxx`): ShapoGFX's SIMD kernels fault there (checked on a CoreP4X, the same
+  chip: `Store access fault`). ESP-IDF hands out the LP SRAM as internal heap when the
+  rest is used up (`CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP`, on by default), and
+  the board's second drawing task (`draw1`, `DRAW_CORES = 2`) is created after
+  `app::setup()`: if `setup()` takes nearly all internal RAM, its stack can land there.
+  Leave internal RAM after `setup()`, or add
+  `CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n` to `sdkconfig.defaults`.
 - **Do not draw with `M5.Display`** once the frame loop runs: the panel belongs to the
   board component. Everything on screen goes through `app::draw()`.
 - **The watchdog is off** and `update()` / `draw()` run on core 0 (and core 1 with two

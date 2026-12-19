@@ -1,7 +1,7 @@
 # Working in this project (for coding agents)
 
 A ShapoGFX application for the **M5Stack CoreS3** (ESP32-S3, 320x240 touch panel on
-SPI, 8 MB PSRAM), ESP-IDF 5.5. It started as a copy of `starter/m5cores3` of
+SPI, 8 MB PSRAM), ESP-IDF 5.5 (built and run with 5.5.4). It started as a copy of `starter/m5cores3` of
 [sgfx-examples](https://github.com/shapoco/sgfx-examples), whose sample application
 (a turning cube under a clock) is to be replaced. Once the project is something else,
 rewrite `README.md` and the first paragraph of this file to describe it.
@@ -40,11 +40,22 @@ https://github.com/shapoco/shapo-gfx.
 If no board is attached, stop after step 3 and say that the firmware was built but
 not run.
 
+The preview does not show what fails on the board alone: memory that does not fit or
+lands in the wrong place (see "Things that go wrong" below), the frame rate, stack
+overflows. After the first run on the board read the log: the `board:` lines say
+what was allocated where and how much internal RAM is left.
+
 ## Rules of the application code
 
 - `app::update()` runs once per frame; `app::draw()` runs once per **strip** (12 times
   per frame with 20 rows), each time clipped to other rows. Compute in `update()`,
   only read in `draw()`. Drawing calls take screen coordinates.
+  Whatever `draw()` does costs once per strip: skip groups of calls whose bounding
+  box misses the rows `[y, y + rows)`, and draw a panel that rarely changes (text,
+  icons, translucent boxes) into an off-screen `ARGB4444` surface when it changes,
+  then `drawImage()` that in `draw()`. Clear such a surface to the panel's color with
+  alpha 0, not to `TRANSPARENT`, or its translucent parts come out darkened
+  (`$SHAPOGFX_PATH/docsrc/gfx2d/surface.rst`, "Caching a translucent overlay").
 - No `malloc` / `new` per frame. Take memory once in `app::setup()` with
   `platform::alloc()`: `Memory::FAST` for renderer arenas, `Memory::LARGE` for big
   buffers (off-screen surfaces, decoded pictures).
@@ -149,7 +160,24 @@ custom shaders need `CONFIG_SHAPOGFX3D_SHADER=y` and `SHAPOGFX3D_SHADER` 1. Dele
   Wi-Fi takes its buffers and task stacks from the internal RAM the renderer also
   wants; how much is not measured here, so read the `internal RAM free` line of the
   log before and after. No network code has been run with this starter: say that yours
-  is untested unless it ran on the board.
+  is untested unless it ran on the board. The strip buffers are allocated first in
+  `board::run()`: a network started before it can leave too little for them (the board
+  stops with `strip buffer (...) did not fit, largest block ...`).
+- **Stacks of your own tasks.** `xTaskCreate()` takes the stack from internal RAM
+  only, and little may be left once the board and a network are up: a task that does
+  not fit is not created, and nothing says so unless the return value is checked
+  (reported on a CoreP4X with a network: 11 KB free in `startServices()`, a 12 KB
+  weather task missing). Create service tasks with a stack in PSRAM,
+  `xTaskCreatePinnedToCoreWithCaps(..., MALLOC_CAP_SPIRAM)` (`freertos/idf_additions.h`),
+  and check that the call returns `pdPASS`. Such a stack must not be used while the
+  cache is off, that is during flash writes (NVS, file systems): do those from a task
+  with an internal stack.
+- **Keep the stacks of tasks that draw in internal RAM.** ShapoGFX's SIMD kernels keep
+  buffers on the stack; on the ESP32-P4 they fault with a stack in the LP SRAM, which
+  ESP-IDF hands out as heap once the internal RAM is used up. On this chip (ESP32-S3)
+  the same with its RTC FAST memory (`CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP`)
+  has not been tried. The board's second drawing task (`draw1`, `DRAW_CORES = 2`) is
+  created after `app::setup()`: leave internal RAM after `setup()`.
 - **The frame rate is capped by the SPI bus,** not by the drawing: sending a whole
   frame takes about 31 ms at 40 MHz, which caps it at about 32 frames per second
   (measured in ShapoGFX 1.26.0's `example/m5common` on this board). A second drawing core

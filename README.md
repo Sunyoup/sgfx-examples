@@ -27,7 +27,15 @@ page). Copy the directory and write your application in its `app/`.
 
 All of them refer to the library through the environment variable `SHAPOGFX_PATH`,
 which points at a clone of https://github.com/shapoco/shapo-gfx (version 1.26 or
-newer).
+newer). The ESP-IDF starters are built and run with ESP-IDF 5.5.4 (`IDF_PATH`); with
+5.5.1 the assembler was reported to reject the ESP32-P4's SIMD instructions that
+ShapoGFX uses, and an ESP32-P4 image built for chip revisions below v3 does not start
+on the CoreP4X.
+
+The preview on the PC shows the picture, not the board's limits: whether the buffers
+fit the internal RAM (next to a network stack, for instance), which memory a task's
+stack lands in, the frame rate. Each starter's `AGENTS.md` lists what goes wrong on
+its board; read the board's log after the first run.
 
 The application interface, the sample application, the preview and the web build are
 the same files in every starter; their master copies are in

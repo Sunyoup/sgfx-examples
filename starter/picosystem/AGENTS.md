@@ -49,11 +49,21 @@ https://github.com/shapoco/shapo-gfx.
 If no board is attached, stop after step 3 and say that the firmware was built but
 not run.
 
+The preview does not show what fails on the board alone: whether the heap holds the
+strip buffers and arenas (the figures under "Rules of the application code"), the frame rate, what
+runs from flash and what from RAM. After the first run on the board read the log.
+
 ## Rules of the application code
 
 - `app::update()` runs once per frame; `app::draw()` runs once per **strip** (30 times
   per frame with 8 rows), each time clipped to other rows. Compute in `update()`,
   only read in `draw()`. Drawing calls take screen coordinates.
+  Whatever `draw()` does costs once per strip: skip groups of calls whose bounding
+  box misses the rows `[y, y + rows)`, and draw a panel that rarely changes (text,
+  icons, translucent boxes) into an off-screen `ARGB4444` surface when it changes,
+  then `drawImage()` that in `draw()`. Clear such a surface to the panel's color with
+  alpha 0, not to `TRANSPARENT`, or its translucent parts come out darkened
+  (`$SHAPOGFX_PATH/docsrc/gfx2d/surface.rst`, "Caching a translucent overlay").
 - No `malloc` / `new` per frame. Take memory once in `app::setup()` with
   `platform::alloc()`. This board has one kind of RAM: `Memory::FAST` and
   `Memory::LARGE` come from the same heap, and there is no PSRAM for big buffers.

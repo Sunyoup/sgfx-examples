@@ -1,7 +1,7 @@
 # Working in this project (for coding agents)
 
 A ShapoGFX application for the **M5Stack CoreP4X** (ESP32-P4, 480x480 touch panel,
-32 MB PSRAM), ESP-IDF 5.5. It started as a copy of `starter/m5corep4x` of
+32 MB PSRAM), ESP-IDF 5.5 (built and run with 5.5.4; see "ESP-IDF version" below). It started as a copy of `starter/m5corep4x` of
 [sgfx-examples](https://github.com/shapoco/sgfx-examples), whose sample application
 (a turning cube under a clock) is to be replaced. Once the project is something else,
 rewrite `README.md` and the first paragraph of this file to describe it.
@@ -40,17 +40,30 @@ https://github.com/shapoco/shapo-gfx.
 If no board is attached, stop after step 3 and say that the firmware was built but
 not run.
 
+The preview does not show what fails on the board alone: memory that does not fit or
+lands in the wrong place (see "Things that go wrong" below), the frame rate, stack
+overflows. After the first run on the board read the log: the `board:` lines say
+what was allocated where and how much internal RAM is left.
+
 ## Rules of the application code
 
 - `app::update()` runs once per frame; `app::draw()` runs once per **strip** (12 times
   per frame with 40 rows), each time clipped to other rows. Compute in `update()`,
   only read in `draw()`. Drawing calls take screen coordinates.
+  Whatever `draw()` does costs once per strip: skip groups of calls whose bounding
+  box misses the rows `[y, y + rows)`, and draw a panel that rarely changes (text,
+  icons, translucent boxes) into an off-screen `ARGB4444` surface when it changes,
+  then `drawImage()` that in `draw()`. Clear such a surface to the panel's color with
+  alpha 0, not to `TRANSPARENT`, or its translucent parts come out darkened
+  (`$SHAPOGFX_PATH/docsrc/gfx2d/surface.rst`, "Caching a translucent overlay").
 - No `malloc` / `new` per frame. Take memory once in `app::setup()` with
   `platform::alloc()`: `Memory::FAST` for renderer arenas, `Memory::LARGE` for big
   buffers (off-screen surfaces, decoded pictures).
   Internal RAM is the scarce one: about 300 KB are free when `setup()` runs with one
-  drawing core and about 200 KB with two (measured with strips of 40 rows); PSRAM
-  has 32 MB.
+  drawing core and about 200 KB with two (measured with strips of 40 rows, without
+  any network); PSRAM has 32 MB. The strip buffers are the largest part: two per
+  drawing core of `480 x STRIP_ROWS x 2` bytes each, allocated first (38,400 bytes
+  each at 40 rows, 154 KB with two cores; 20 rows halve that).
 - Keep `app/` free of ESP-IDF and M5 headers, or the preview stops building. What the
   app needs from the board (weather data, sensor values, settings) goes through
   functions declared in `app.hpp`: the app declares e.g.
@@ -124,6 +137,46 @@ custom shaders need `CONFIG_SHAPOGFX3D_SHADER=y` and `SHAPOGFX3D_SHADER` 1. Dele
 
 ## Things that go wrong on this board
 
+- **ESP-IDF version and chip revision.** This starter is built and run with ESP-IDF
+  5.5.4, which builds for ESP32-P4 revisions v3.1 and later by default
+  (`CONFIG_ESP32P4_REV_MIN_301` in the generated `sdkconfig`); the CoreP4X tested
+  here has revision v3.2 (`esptool.py chip_id` prints it). Reported with ESP-IDF
+  5.5.1: the assembler rejected ShapoGFX's PIE instructions, and the image, built
+  for revisions below v3, did not start: the screen stayed dark and the USB serial
+  port did not appear, so there is no log to read. Use 5.5.4, and check
+  `grep ESP32P4_REV_MIN sdkconfig` when a board shows nothing after flashing.
+- **Internal RAM with a network.** The figures above are without one. Reported by an
+  application with Ethernet, Wi-Fi through ESP-Hosted and TLS, two drawing cores and
+  40-row strips: the strip buffers (38,400 bytes) no longer fit (largest free block
+  31,744 bytes), and the board stopped with `strip buffer (38400 bytes) did not fit,
+  largest block ...` and `board: panel output failed`. It ran after three changes:
+  `STRIP_ROWS` 20, the 2D context arenas in PSRAM (`APP_CONFIG_CONTEXT_ARENAS_IN_PSRAM`)
+  and strip buffers that fall back to PSRAM (a change to the board component, which
+  this starter does not have). The Ethernet driver's DMA buffers want internal RAM too: that
+  application had to take 16 KB for them before the strip buffers. Anything started
+  before `board::run()` takes from what the strips need; anything started in
+  `startServices()` gets what the board left. Print
+  `heap_caps_get_free_size(MALLOC_CAP_INTERNAL)` and
+  `heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)` before and
+  after starting the network.
+- **Stacks of your own tasks.** `xTaskCreate()` takes the stack from internal RAM
+  only, and little may be left once the board and a network are up (the application
+  above had 11 KB free in `startServices()`, so its 12 KB weather task was silently
+  not created). Create service tasks with a stack in PSRAM,
+  `xTaskCreatePinnedToCoreWithCaps(..., MALLOC_CAP_SPIRAM)` (`freertos/idf_additions.h`),
+  and check that the call returns `pdPASS`. Such a stack must not be used while the
+  cache is off, that is during flash writes (NVS, file systems): do those from a task
+  with an internal stack.
+- **The stack of a task that draws must not be in the LP SRAM** (addresses
+  `0x5010xxxx`): ShapoGFX's SIMD kernels fault there (checked on this board: `Store
+  access fault`, `MTVAL` `0x5010xxxx`). ESP-IDF hands out the LP SRAM as internal heap
+  when the rest is used up (`CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP`, on by
+  default), and the board's second drawing task (`draw1`, `DRAW_CORES = 2`) is created
+  after `app::setup()`: if `setup()` takes nearly all internal RAM, that task's stack
+  can land there and the first frame faults (reported by the application above). Leave
+  internal RAM after `setup()` (put big buffers in `Memory::LARGE`), or add
+  `CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n` to `sdkconfig.defaults`. A stack in
+  PSRAM works for drawing (checked on this board).
 - **Network:** the ESP32-P4 has no radio. The CoreP4X has Ethernet on board; Wi-Fi
   exists only with the optional Stamp-AddOn C6 module (sold separately, on SDIO),
   through `esp_wifi_remote` / `esp_hosted`. Ask which one the user has; default to

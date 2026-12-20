@@ -49,10 +49,10 @@ struct Hooks {
   // strip is drawn. With one drawing core: update(), present(), then the
   // strips.
   void (*present)();
-  // Asked before the strips of each frame, with top = 0 and bottom = the
-  // height: only the rows [top, bottom) are drawn and sent (the panel keeps
-  // the others).
-  void (*frameRows)(int &top, int &bottom);
+  // Asked before the strips of each frame, with the whole screen: only rows
+  // [top, bottom) are drawn and sent (the panel keeps the others). The
+  // columns are ignored here: the strips stay as wide as the screen.
+  void (*frameRect)(int &left, int &top, int &right, int &bottom);
   // Ignored on this board: its panel output takes whole strips from
   // buffers of its own (panel_out.hpp), not from a StripQueue, so the
   // application is always asked through draw().

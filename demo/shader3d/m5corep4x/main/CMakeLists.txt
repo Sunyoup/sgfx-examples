@@ -9,3 +9,10 @@ idf_component_register(
     INCLUDE_DIRS ".." "../../app"
     PRIV_REQUIRES board shapo-gfx
 )
+
+# The span shaders without the strict rules of IEEE 754 they do not need (no
+# NaN, infinity or errno is looked at): the comparisons and clamps become
+# fmax.s / fmin.s instead of branches, and sums may be regrouped. Measured on
+# 2026-12-20: water 12.2 -> 13.6 fps, grass 7.8 -> 8.5 fps; a few pixels of a
+# picture change by a step.
+set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/../../app/shaders.cpp" PROPERTIES COMPILE_OPTIONS "-ffast-math")

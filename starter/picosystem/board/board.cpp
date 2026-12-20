@@ -318,7 +318,7 @@ void drawStrips(int core) {
     }
     g.setTarget(s.target);
     g.resetTransform();
-    g.translate(0.0f, (float)-s.y);
+    g.translate((float)-s.x, (float)-s.y);
     g_app.draw(g, s.y, s.target.height, core);
     q.commit(s);
   }
@@ -355,14 +355,16 @@ void drawOneFrame(int cores) {
   g2::StripQueue &q = g_panel.queue();
   g_streaming = g_hooks.beginStream && g_hooks.drawStream && g_hooks.beginStream(q);
   if (!g_streaming) {
-    int top = 0, bottom = SCREEN_H;
-    if (g_hooks.frameRows) {
-      g_hooks.frameRows(top, bottom);
+    int left = 0, top = 0, right = SCREEN_W, bottom = SCREEN_H;
+    if (g_hooks.frameRect) {
+      g_hooks.frameRect(left, top, right, bottom);
+      left = std::max(left, 0);
       top = std::max(top, 0);
+      right = std::min(right, SCREEN_W);
       bottom = std::min(bottom, SCREEN_H);
-      if (top >= bottom) return;
+      if (left >= right || top >= bottom) return;
     }
-    q.beginFrame(0, (int16_t)top, (int16_t)SCREEN_W, (int16_t)(bottom - top));
+    q.beginFrame((int16_t)left, (int16_t)top, (int16_t)(right - left), (int16_t)(bottom - top));
   }
   if (cores == 2) {
     __dmb();

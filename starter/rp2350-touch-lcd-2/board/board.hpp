@@ -48,12 +48,14 @@ struct Hooks {
   // After update(), before the frame's strips are drawn. This board calls
   // it right after update(): update() never overlaps draw() here.
   void (*present)();
-  // The rows [top, bottom) to draw and send in this frame; they come in as
-  // the whole screen. An empty range skips the frame's drawing.
-  void (*frameRows)(int &top, int &bottom);
+  // The rectangle to draw and send in this frame, columns [left, right) of
+  // rows [top, bottom); it comes in as the whole screen. The strips are then
+  // that narrow, and their transform translates by (-left, -y). An empty
+  // rectangle skips the frame's drawing.
+  void (*frameRect)(int &left, int &top, int &right, int &bottom);
   // Stream rendering, with the ring of strips only (App::strips above 2):
   // when beginStream() returns true, drawStream() runs once on every
-  // drawing core in place of the draw() calls of the frame (frameRows is
+  // drawing core in place of the draw() calls of the frame (frameRect is
   // then not asked: the renderer begins the frame itself)
   bool (*beginStream)(shapoco::gfx2d::StripQueue &queue);
   void (*drawStream)(shapoco::gfx2d::Graphics2D &g, int core);

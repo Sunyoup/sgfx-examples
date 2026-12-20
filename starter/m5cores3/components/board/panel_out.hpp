@@ -29,10 +29,11 @@ class PanelOut {
   // rotation; false if anything failed.
   virtual bool init(m5gfx::M5GFX &gfx, int w, int h, int scale, int stripH, int queues) = 0;
 
-  // Push rows [y, y + rows) of the frame from buffer i of queue q. Returns
-  // at once; the buffer must not be drawn into until drain(q) has returned.
-  // A queue is used from one task at a time.
-  virtual void submit(int q, int i, int y, int rows) = 0;
+  // Push columns [x, x + w) of rows [y, y + rows) of the frame from buffer i
+  // of queue q (rows of w pixels). Returns at once; the buffer must not be
+  // drawn into until drain(q) has returned. A queue is used from one task at
+  // a time.
+  virtual void submit(int q, int i, int x, int y, int w, int rows) = 0;
 
   // Wait for the push in flight on queue q, if any. Idempotent.
   virtual void drain(int q) = 0;

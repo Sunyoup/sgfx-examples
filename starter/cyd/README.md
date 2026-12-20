@@ -33,7 +33,7 @@ result in NVS. Keep a finger on the screen during a reset to calibrate again.
 | `main/` | Entry point on the board; Wi-Fi and other board services go here |
 | `host/` | Entry point of the PC preview, which writes PNG files |
 | `web/` | The same application for a browser: `make -C web` (Emscripten) writes a page into `web/site/` |
-| `components/board/` | Panel (SPI, strip ring), touch and its calibration, frame loop (with the optional hooks of `app.hpp`: console commands, `present`, `frameRows`, stream rendering) |
+| `components/board/` | Panel (SPI, strip ring), touch and its calibration, frame loop (with the optional hooks of `app.hpp`: console commands, `present`, `frameRect`, stream rendering) |
 
 [AGENTS.md](AGENTS.md) has the rules of the application code and the pitfalls of the
 board, written for coding agents and useful to people as well.

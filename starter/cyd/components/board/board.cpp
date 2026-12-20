@@ -79,7 +79,7 @@ void drawStrips(int core) {
     const int64_t t0 = esp_timer_get_time();
     g.setTarget(strip.target);
     g.resetTransform();
-    g.translate(0.0f, (float)-strip.y);
+    g.translate((float)-strip.x, (float)-strip.y);
     g_app.draw(g, strip.y, strip.target.height, core);
     g_drawUs[core] += (uint32_t)(esp_timer_get_time() - t0);
     queue.commit(strip);
@@ -97,7 +97,7 @@ void drawTurns(int core) {
     target.pixels = s.target.linePtr(y);
     g.setTarget(target);
     g.resetTransform();
-    g.translate(0.0f, (float)-(s.y + y));
+    g.translate((float)-s.x, (float)-(s.y + y));
     g_app.draw(g, s.y + y, target.height, core);
   }
   g_drawUs[core] += (uint32_t)(esp_timer_get_time() - t0);
@@ -282,14 +282,16 @@ void run(const App &app) {
     if (canStream && hooks.beginStream(queue)) {
       g_job = Job::STREAM;
     } else {
-      int top = 0, bottom = g_h;
-      if (hooks.frameRows) {
-        hooks.frameRows(top, bottom);
+      int left = 0, top = 0, right = g_w, bottom = g_h;
+      if (hooks.frameRect) {
+        hooks.frameRect(left, top, right, bottom);
+        left = std::max(left, 0);
         top = std::max(top, 0);
+        right = std::min(right, g_w);
         bottom = std::min(bottom, g_h);
       }
-      // (no rows: a frame of none, and every acquire() says DONE)
-      queue.beginFrame(0, (int16_t)top, (int16_t)g_w, (int16_t)(bottom - top));
+      // (nothing: a frame of none, and every acquire() says DONE)
+      queue.beginFrame((int16_t)left, (int16_t)top, (int16_t)(right - left), (int16_t)(bottom - top));
       g_job = g_turnRows > 0 ? Job::TURNS : Job::STRIPS;
     }
     if (g_job == Job::TURNS) {

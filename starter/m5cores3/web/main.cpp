@@ -67,16 +67,18 @@ char commandLine[256];
 
 void drawScreen() {
   const int stripRows = (app::STRIP_ROWS > 0) ? app::STRIP_ROWS : screenH;
-  int top = 0, bottom = screenH;
-  if (app::hooks.frameRows) app::hooks.frameRows(top, bottom);
+  int left = 0, top = 0, right = screenW, bottom = screenH;
+  if (app::hooks.frameRect) app::hooks.frameRect(left, top, right, bottom);
+  if (left < 0) left = 0;
   if (top < 0) top = 0;
+  if (right > screenW) right = screenW;
   if (bottom > screenH) bottom = screenH;
-  for (int y = top; y < bottom; y += stripRows) {
+  for (int y = top; y < bottom && left < right; y += stripRows) {
     const int rows = (bottom - y < stripRows) ? bottom - y : stripRows;
-    gfx.setTarget({g2::PixelFormat::RGB565_SWAPPED, (int16_t)screenW, (int16_t)rows, (uint32_t)(screenW * 2),
-                   fb + (size_t)y * screenW});
+    gfx.setTarget({g2::PixelFormat::RGB565_SWAPPED, (int16_t)(right - left), (int16_t)rows,
+                   (uint32_t)(screenW * 2), fb + (size_t)y * screenW + left});
     gfx.resetTransform();
-    gfx.translate(0.0f, (float)-y);
+    gfx.translate((float)-left, (float)-y);
     app::draw(gfx, y, rows, 0);
   }
 }

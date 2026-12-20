@@ -219,12 +219,13 @@ void St7789Panel::command(uint8_t cmd, const uint8_t *data, int n) {
   if (n > 0) spi_write_blocking(cfg_.spi, data, (size_t)n);
 }
 
-void St7789Panel::beginFrame(int top, int bottom) {
-  window(0, top, w_, bottom < 0 ? h_ : bottom);
+void St7789Panel::beginFrame(int top, int bottom, int left, int right) {
+  if (right < 0) right = w_;
+  window(left, top, right - left, bottom < 0 ? h_ : bottom);
 }
 
-void St7789Panel::submit(int i, int rows) {
-  startDma(buf_[i], (uint32_t)w_ * rows * 2);
+void St7789Panel::submit(int i, int rows, int width) {
+  startDma(buf_[i], (uint32_t)(width < 0 ? w_ : width) * rows * 2);
   pending_ = true;
 }
 

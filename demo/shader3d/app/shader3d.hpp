@@ -43,20 +43,17 @@ class Demo {
 
   // Advance to time t (seconds, increasing) and build the scene
   void update(float t);
-  // Draw the rows [bandY, bandY + height of g's target) of the screen. The
-  // target is RGB565_SWAPPED or RGB565.
-  void draw(g2::Graphics2D &g, int bandY, int renderContext = 0);
+  // Draw the part of the screen that g's target holds: its first pixel is
+  // the screen's (bandX, bandY). The target is RGB565_SWAPPED or RGB565.
+  void draw(g2::Graphics2D &g, int bandX, int bandY, int renderContext = 0);
 
-  // The rows with the model, which change with every frame; the others do
-  // only when controlsChanged(), which is true once after init() and after
-  // each selection. (In landscape the picture takes every row.)
-  int pictureY() const { return viewY_; }
-  int pictureHeight() const { return viewH_; }
-  bool controlsChanged() {
-    const bool c = controlsChanged_;
-    controlsChanged_ = false;
-    return c;
-  }
+  // What can differ from the frame before, after update(): columns [left,
+  // right) of rows [top, bottom), which come in as the whole screen. Only
+  // the model moves with every frame, inside a square that holds every
+  // model at any angle (the same one for all of them). The rest changes
+  // after init(), a selection or a move of the light (the whole screen) and
+  // when the frame rate shown changes (the rows above the square too).
+  void frameRect(int &left, int &top, int &right, int &bottom);
 
   ModelId model() const { return model_; }
   ShaderId shader() const { return shader_; }
@@ -129,6 +126,8 @@ class Demo {
   float spin_ = 1;  // speed of the turning by itself, 0..1
   bool started_ = false, rendering_ = false;
   bool controlsChanged_ = true;
+  bool rateChanged_ = false;
+  int modelLeft_ = 0, modelTop_ = 0, modelRight_ = 0, modelBottom_ = 0;  // frameRect()'s square
   float countedFrom_ = 0;  // the frame rate: frames since then
   int frames_ = 0;
   char rate_[16] = "";  // as it is shown

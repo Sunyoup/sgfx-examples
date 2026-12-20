@@ -106,6 +106,26 @@ void Demo::layout() {
 void Demo::setUpMainCamera() {
   setUpCamera(viewW_, viewH_, VIEW_HALF * std::max(1.0f, (float)viewH_ / viewW_));
   shaders_.setBackdrop(backdrop_, viewX_, viewY_);
+  // The square of frameRect(): around the ball every model fits in at any
+  // angle, the corners of the cube under grass the farthest out, as the
+  // camera sees it (its outline lies beyond the radius, R / sqrt(EYE^2 -
+  // R^2) of the focal length), with a pixel for the antialiased edge
+  constexpr float R = 1.7320508f * (CUBE_HALF + GRASS_HEIGHT);
+  const int r = (int)std::ceil(focal_ * R / std::sqrt(EYE * EYE - R * R)) + 2;
+  const int cx = viewX_ + viewW_ / 2, cy = viewY_ + viewH_ / 2;
+  modelLeft_ = std::max(viewX_, cx - r), modelRight_ = std::min(viewX_ + viewW_, cx + r);
+  modelTop_ = std::max(viewY_, cy - r), modelBottom_ = std::min(viewY_ + viewH_, cy + r);
+}
+
+void Demo::frameRect(int &left, int &top, int &right, int &bottom) {
+  const bool all = controlsChanged_;
+  const bool rate = rateChanged_;
+  controlsChanged_ = rateChanged_ = false;
+  if (all) return;  // the whole screen
+  left = modelLeft_, right = modelRight_;
+  top = rate ? viewY_ : modelTop_;  // (the frame rate at the top of the picture)
+  bottom = modelBottom_;
+  if (rate) left = viewX_, right = viewX_ + viewW_;
 }
 
 void Demo::setUpCamera(int w, int h, float halfHeight) {
@@ -220,6 +240,7 @@ void Demo::drawTile(int i) {
 
 void Demo::setLight(const vec3f &towards) {
   light_ = unit(vec3f{towards.x, towards.y, larger(0.0f, towards.z)});
+  controlsChanged_ = true;  // (the arrow moves, outside the model's square too)
 }
 
 vec2f Demo::arrowOnScreen() const {
@@ -301,6 +322,7 @@ void Demo::countFrame(float t) {
   const float span = t - countedFrom_;
   if (span < 0.5f) return;
   std::snprintf(rate_, sizeof(rate_), "%.1f FPS", (double)(frames_ / span));
+  rateChanged_ = true;
   countedFrom_ = t, frames_ = 0;
 }
 
@@ -368,28 +390,32 @@ void Demo::drawButton(g2::Graphics2D &g, const Button &b) const {
   g.drawImage(b.tile, b.x - tileN_ / 2, b.y - tileN_ / 2);
 }
 
-void Demo::draw(g2::Graphics2D &g, int bandY, int renderContext) {
+void Demo::draw(g2::Graphics2D &g, int bandX, int bandY, int renderContext) {
   const g2::Surface &target = g.target();
   g.resetClipRect();
   g.setAntialias(true);
   g.setBlend(g2::BlendMode::ALPHA, 255);
-  g.setTransform(g2::affine2f::translation(0, (float)-bandY));
+  g.setTransform(g2::affine2f::translation((float)-bandX, (float)-bandY));
+  const int endX = std::min(width_, bandX + target.width);
   const int endY = std::min(height_, bandY + target.height);
 
   const int cell = backdrop_.cell;
   const g2::Color gray[2] = {g2::makeColor(Backdrop::DARK, Backdrop::DARK, Backdrop::DARK),
                              g2::makeColor(Backdrop::LIGHT, Backdrop::LIGHT, Backdrop::LIGHT)};
   for (int y = bandY / cell * cell; y < endY; y += cell) {
-    for (int x = 0; x < width_; x += cell) g.fillRect(x, y, cell, cell, gray[backdrop_.isLight(x, y)]);
+    for (int x = bandX / cell * cell; x < endX; x += cell) g.fillRect(x, y, cell, cell, gray[backdrop_.isLight(x, y)]);
   }
 
+  const int x0 = std::max(bandX, viewX_), x1 = std::min(endX, viewX_ + viewW_);
   const int y0 = std::max(bandY, viewY_), y1 = std::min(endY, viewY_ + viewH_);
-  if (y0 < y1) {
-    g3d_.render(renderContext, 0, (int16_t)(y0 - viewY_), (int16_t)viewW_, (int16_t)(y1 - y0), target,
-                (int16_t)viewX_, (int16_t)(y0 - bandY));
+  if (x0 < x1 && y0 < y1) {
+    g3d_.render(renderContext, (int16_t)(x0 - viewX_), (int16_t)(y0 - viewY_), (int16_t)(x1 - x0),
+                (int16_t)(y1 - y0), target, (int16_t)(x0 - bandX), (int16_t)(y0 - bandY));
   }
 
-  auto visible = [&](const Button &b) { return b.y + tileN_ / 2 > bandY && b.y - tileN_ / 2 < endY; };
+  auto visible = [&](const Button &b) {
+    return b.y + tileN_ / 2 > bandY && b.y - tileN_ / 2 < endY && b.x + tileN_ / 2 > bandX && b.x - tileN_ / 2 < endX;
+  };
   for (int i = 0; i < MODEL_COUNT; i++) {
     if (visible(modelButtons_[i])) drawButton(g, modelButtons_[i]);
   }

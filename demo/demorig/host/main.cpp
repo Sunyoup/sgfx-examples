@@ -215,10 +215,10 @@ std::vector<uint16_t> fb;
 int stripRows = app::STRIP_ROWS;
 g2::Graphics2D gfx[2];  // one 2D context per drawing core, as on the board
 
-void drawStrip(g2::Graphics2D &g, const g2::Surface &target, int y, int core) {
+void drawStrip(g2::Graphics2D &g, const g2::Surface &target, int x, int y, int core) {
   g.setTarget(target);
   g.resetTransform();
-  g.translate(0.0f, (float)-y);
+  g.translate((float)-x, (float)-y);
   app::draw(g, y, target.height, core);
 }
 
@@ -250,7 +250,8 @@ void drawStream() {
     // The application declined: the strips of the queue through draw()
     g2::Strip strip;
     for (int n = 0; queue.acquire(strip) == g2::StripStatus::ACQUIRED; n++) {
-      drawStrip(gfx[(app::DRAW_CORES > 1) ? (n & 1) : 0], strip.target, strip.y, (app::DRAW_CORES > 1) ? (n & 1) : 0);
+      drawStrip(gfx[(app::DRAW_CORES > 1) ? (n & 1) : 0], strip.target, strip.x, strip.y,
+                (app::DRAW_CORES > 1) ? (n & 1) : 0);
       queue.commit(strip);
     }
   }
@@ -262,18 +263,20 @@ void drawScreen() {
     drawStream();
     return;
   }
-  int top = 0, bottom = H;
-  if (app::hooks.frameRows) app::hooks.frameRows(top, bottom);
+  int left = 0, top = 0, right = W, bottom = H;
+  if (app::hooks.frameRect) app::hooks.frameRect(left, top, right, bottom);
+  if (left < 0) left = 0;
   if (top < 0) top = 0;
+  if (right > W) right = W;
   if (bottom > H) bottom = H;
   int strip = 0;
-  for (int y = top; y < bottom; y += stripRows, strip++) {
+  for (int y = top; y < bottom && left < right; y += stripRows, strip++) {
     const int rows = (bottom - y < stripRows) ? bottom - y : stripRows;
     const int core = (app::DRAW_CORES > 1) ? (strip & 1) : 0;
     drawStrip(gfx[core],
-              {g2::PixelFormat::RGB565_SWAPPED, (int16_t)W, (int16_t)rows, (uint32_t)(W * 2),
-               fb.data() + (size_t)y * W},
-              y, core);
+              {g2::PixelFormat::RGB565_SWAPPED, (int16_t)(right - left), (int16_t)rows, (uint32_t)(W * 2),
+               fb.data() + (size_t)y * W + left},
+              left, y, core);
   }
 }
 

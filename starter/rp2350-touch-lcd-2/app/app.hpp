@@ -57,7 +57,9 @@ void update(const Frame &frame);
 // Draw the screen rows [y, y + rows) into g. The context comes with its
 // transform set so that the drawing calls take screen coordinates, with an
 // arena for pushState(), and with its state otherwise as draw() left it
-// last time on this core.
+// last time on this core. The target holds the whole width of the screen
+// unless hooks.frameRect asked for less: its first column is then screen
+// column -g.transform().tx (the transform is a translation by that and -y).
 void draw(shapoco::gfx2d::Graphics2D &g, int y, int rows, int core);
 
 // Optional entry points. An application that wants one assigns it in
@@ -78,10 +80,11 @@ struct Hooks {
   // update() never overlaps draw().
   void (*present)();
 
-  // The rows that can differ from the previous frame, [top, bottom), which
-  // come in as the whole screen. A board that can send part of a frame
-  // draws and sends only those; others ignore it.
-  void (*frameRows)(int &top, int &bottom);
+  // The rectangle that can differ from the previous frame, columns
+  // [left, right) of rows [top, bottom), which comes in as the whole screen.
+  // A board that can send part of a frame draws and sends only that (some
+  // send the whole width of those rows); others ignore it.
+  void (*frameRect)(int &left, int &top, int &right, int &bottom);
 
   // Stream rendering (Graphics3D::beginStream()): instead of being asked
   // for strips by draw(), the renderer takes strips from the board's queue

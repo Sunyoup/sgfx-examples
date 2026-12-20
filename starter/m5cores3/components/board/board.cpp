@@ -34,9 +34,9 @@ constexpr int ROTATION = 1;
 App g_app = {};
 Hooks g_hooks = {};
 int g_stripRows = 0;
-// The rows of the frame being drawn and the number of strips they make: the
-// whole screen unless hooks.frameRows says less
-int g_top = 0, g_bottom = SCREEN_H, g_strips = 0;
+// The rectangle of the frame being drawn and the number of strips it makes:
+// the whole screen unless hooks.frameRect says less
+int g_left = 0, g_top = 0, g_right = SCREEN_W, g_bottom = SCREEN_H, g_strips = 0;
 g2::Graphics2D g_gfx[2];  // one 2D context per drawing core
 
 // The strips of a frame are drawn by whichever core takes them first, each
@@ -60,30 +60,35 @@ void drawStrips(int core) {
     // This buffer was pushed two strips ago, and the drain before the
     // previous strip's submit waited for that
     const int64_t t0 = esp_timer_get_time();
-    g.setTarget({g2::PixelFormat::RGB565_SWAPPED, (int16_t)SCREEN_W, (int16_t)rows,
-                 (uint32_t)(SCREEN_W * 2), out.buffer(core, idx)});
+    const int w = g_right - g_left;
+    g.setTarget({g2::PixelFormat::RGB565_SWAPPED, (int16_t)w, (int16_t)rows, (uint32_t)(w * 2),
+                 out.buffer(core, idx)});
     g.resetTransform();
-    g.translate(0.0f, (float)-y);
+    g.translate((float)-g_left, (float)-y);
     g_app.draw(g, y, rows, core);
     g_drawUs[core] += (uint32_t)(esp_timer_get_time() - t0);
     // Only now wait for the previous strip: it went out while this one was
     // drawn
     out.drain(core);
-    out.submit(core, idx, y, rows);
+    out.submit(core, idx, g_left, y, w, rows);
   }
 }
 
 // The rows of the next frame; every strip is up for taking again
 void beginFrame(bool whole) {
-  int top = 0, bottom = SCREEN_H;
-  if (!whole && g_hooks.frameRows) {
-    g_hooks.frameRows(top, bottom);
+  int left = 0, top = 0, right = SCREEN_W, bottom = SCREEN_H;
+  if (!whole && g_hooks.frameRect) {
+    g_hooks.frameRect(left, top, right, bottom);
+    left = std::clamp(left, 0, SCREEN_W);
     top = std::clamp(top, 0, SCREEN_H);
+    right = std::clamp(right, left, SCREEN_W);
     bottom = std::clamp(bottom, top, SCREEN_H);
   }
+  g_left = left;
   g_top = top;
+  g_right = right;
   g_bottom = bottom;
-  g_strips = (bottom - top + g_stripRows - 1) / g_stripRows;
+  g_strips = (left < right) ? (bottom - top + g_stripRows - 1) / g_stripRows : 0;
   g_nextStrip.store(0, std::memory_order_relaxed);
 }
 

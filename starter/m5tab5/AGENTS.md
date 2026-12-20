@@ -129,7 +129,7 @@ An application assigns them in `app::setup()`; `app.hpp` says what each is for.
   not stop.
 - `present`: with `DRAW_CORES = 2`, `update()` of the next frame runs on core 0 while
   core 1 already draws the current one; `present()` is called when no `draw()` runs.
-- `frameRows`: only those rows are drawn and sent; the panel keeps the others.
+- `frameRect`: only its rows are drawn and sent, at the full width (the columns are ignored on this board); the panel keeps the others.
 - `beginStream` / `drawStream`: ignored (the panel output is not a `StripQueue`);
   `draw()` is always used.
 - `platform::drawFrame()` works inside `setup()`: the panel is up by then.

@@ -36,7 +36,7 @@ App g_app = {};
 Hooks g_hooks = {};
 int g_stripRows = 0;
 // The rows of the frame being drawn and the number of strips they make: the
-// whole screen unless hooks.frameRows says less
+// whole screen unless hooks.frameRect says fewer
 int g_top = 0, g_bottom = SCREEN_H, g_strips = 0;
 g2::Graphics2D g_gfx[2];  // one 2D context per drawing core
 
@@ -82,8 +82,10 @@ void drawStrips(int core) {
 // The rows of the next frame; every strip is up for taking again
 void beginFrame(bool whole) {
   int top = 0, bottom = SCREEN_H;
-  if (!whole && g_hooks.frameRows) {
-    g_hooks.frameRows(top, bottom);
+  if (!whole && g_hooks.frameRect) {
+    // (the rows only: the strips stay as wide as the screen)
+    int left = 0, right = SCREEN_W;
+    g_hooks.frameRect(left, top, right, bottom);
     top = std::clamp(top, 0, SCREEN_H);
     bottom = std::clamp(bottom, top, SCREEN_H);
   }

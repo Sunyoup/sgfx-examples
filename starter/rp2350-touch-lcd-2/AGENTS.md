@@ -123,8 +123,8 @@ runs from flash and what from RAM. After the first run on the board read the log
   the hook is set.
 - `hooks.present`: called right after `update()`. The frame loop does not run
   `update()` while the other core draws, so the hook gains nothing here.
-- `hooks.frameRows`: only the rows it returns are drawn and sent (one window of the
-  panel per frame).
+- `hooks.frameRect`: only the rectangle it returns is drawn and sent (one window of the
+  panel per frame; narrower strips, transform translated by `(-left, -y)`).
 - `hooks.beginStream` / `drawStream`: used with the ring of strips (the default); when
   `beginStream()` returns true each drawing core calls `drawStream()` once instead of
   `draw()` per strip.

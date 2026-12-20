@@ -129,7 +129,7 @@ has the details); with none set the frame loop is the plain one.
   arrives during one frame must fit the UART's FIFO of 128 bytes: send a line at a time.
 - `present`: with `DRAW_CORES = 2`, `update()` of the next frame runs on core 0 while
   core 1 already draws the current one; otherwise `update()`, `present()`, then draw.
-- `frameRows`: only the rows asked for are drawn and sent.
+- `frameRect`: only the rectangle asked for is drawn and sent (narrower strips, transform translated by `(-left, -y)`).
 - `beginStream` / `drawStream`: the panel is fed by a `StripQueue`, so stream rendering
   works (`drawStream()` runs on every drawing core).
 - `platform::drawFrame()` works from inside `app::setup()` (on one core).

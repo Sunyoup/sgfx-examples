@@ -110,6 +110,9 @@ using Rgb = vec3f;
 constexpr Rgb WHITE = {1, 1, 1};
 inline Rgb operator*(const Rgb &a, const Rgb &b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
 
+// The height of the 3D picture from which eachPixel() shades every other pixel
+constexpr int SPARSE_FROM_HEIGHT = 400;
+
 // To 16 bits, with an ordered dither against bands
 inline uint16_t toRgb565(const Rgb &c, int x, int y) {
   static constexpr uint8_t BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
@@ -127,9 +130,11 @@ inline uint16_t toRgb565(const Rgb &c, int x, int y) {
 // line of sight are exact every RUN pixels and linear in between, and so are
 // the N values of `slow`, which `prepare(pixel, slow)` computes there: the
 // place for noise that is large on the screen, the expensive part of most
-// shaders.
+// shaders. In a large picture (Uniforms::sparse) only every other pixel is
+// shaded, unless everyPixel: a shader as cheap as toon's loses more by the
+// pixels between than it saves.
 template <int N, class P, class F>
-inline void eachPixel(const g3::SpanArgs &a, const Uniforms &u, P prepare, F shade) {
+inline void eachPixel(const g3::SpanArgs &a, const Uniforms &u, P prepare, F shade, bool everyPixel = false) {
   constexpr int RUN = N > 0 ? 4 : 8, SLOTS = N > 0 ? N : 1;
   static constexpr float INVERSE[9] = {0, 1, 1.0f / 2, 1.0f / 3, 1.0f / 4, 1.0f / 5, 1.0f / 6, 1.0f / 7, 1.0f / 8};
   const float invFocal = u.invFocal;
@@ -153,6 +158,44 @@ inline void eachPixel(const g3::SpanArgs &a, const Uniforms &u, P prepare, F sha
   float slow[SLOTS] = {}, slowEnd[SLOTS] = {}, slowStep[SLOTS] = {};
   knot(0, q, slow);
   q.x = a.screenX, q.y = a.screenY;
+  if (u.sparse && !everyPixel) {
+    // Colors at the even pixels of a run and at the first of the next one
+    // (which that run takes over), the odd ones the mean of their neighbors
+    constexpr int SHADED = RUN / 2 + 1;
+    Rgb cs[SHADED];
+    bool hs[SHADED];
+    hs[0] = shade((const Pixel &)q, (const float *)slow, cs[0]);
+    for (int i = 0; i < a.n; i += RUN) {
+      const int n = std::min(RUN, a.n - i);
+      knot(i + n, end, slowEnd);
+      const float k = INVERSE[n];
+      const vec3f dp = (end.p - q.p) * k, dn = (end.n - q.n) * k, de = (end.eye - q.eye) * k;
+      for (int m = 0; m < N; m++) slowStep[m] = (slowEnd[m] - slow[m]) * k;
+      for (int j = 2; j < n; j += 2) {
+        const float t = (float)j;
+        Pixel r;
+        r.x = q.x + j, r.y = q.y;
+        r.p = q.p + dp * t, r.n = q.n + dn * t, r.eye = q.eye + de * t;
+        float s[SLOTS];
+        for (int m = 0; m < N; m++) s[m] = slow[m] + slowStep[m] * t;
+        hs[j / 2] = shade((const Pixel &)r, (const float *)s, cs[j / 2]);
+      }
+      const int last = (n + 1) / 2;
+      end.x = q.x + n, end.y = q.y;
+      hs[last] = shade((const Pixel &)end, (const float *)slowEnd, cs[last]);
+      for (int j = 0; j < n; j++, out++) {
+        const int l = j / 2, r = (j & 1) == 0 ? l : (j + 1 < n ? l + 1 : last);
+        if (!hs[l] && !hs[r]) continue;
+        const Rgb c = !hs[r] ? cs[l] : (!hs[l] ? cs[r] : (cs[l] + cs[r]) * 0.5f);
+        const uint16_t v = toRgb565(c, q.x + j, q.y);
+        *out = swapped ? g2::bswap16(v) : v;
+      }
+      q.p = end.p, q.n = end.n, q.eye = end.eye, q.x += n;
+      for (int m = 0; m < N; m++) slow[m] = slowEnd[m];
+      cs[0] = cs[last], hs[0] = hs[last];
+    }
+    return;
+  }
   for (int i = 0; i < a.n; i += RUN) {
     const int n = std::min(RUN, a.n - i);
     knot(i + n, end, slowEnd);
@@ -175,9 +218,10 @@ inline void eachPixel(const g3::SpanArgs &a, const Uniforms &u, P prepare, F sha
 }
 // The same without slow values: `shade(pixel, color)`
 template <class F>
-inline void eachPixel(const g3::SpanArgs &a, const Uniforms &u, F shade) {
+inline void eachPixel(const g3::SpanArgs &a, const Uniforms &u, F shade, bool everyPixel = false) {
   eachPixel<0>(
-      a, u, [](const Pixel &, float *) {}, [&shade](const Pixel &q, const float *, Rgb &c) { return shade(q, c); });
+      a, u, [](const Pixel &, float *) {}, [&shade](const Pixel &q, const float *, Rgb &c) { return shade(q, c); },
+      everyPixel);
 }
 
 // Vectors among the slow values
@@ -654,7 +698,7 @@ void toon(const g3::SpanShaderContext &, g3::SpanArgs &a) {
     const bool spot = dot(g3::reflect(q.eye, q.n), u.light) > 0.955f;
     c = spot ? Rgb{1.0f, 0.97f, 0.90f} : (l > 0.55f ? Rgb{1.0f, 0.62f, 0.16f} : (l > 0.08f ? Rgb{0.88f, 0.42f, 0.12f} : Rgb{0.56f, 0.22f, 0.16f}));
     return true;
-  });
+  }, true);  // (every pixel: see eachPixel())
 }
 
 // The outline needs no span shader: one color, and the standard rasterizer
@@ -751,6 +795,10 @@ bool Shaders::init(Pool &pool) {
 void Shaders::setCamera(int width, int height, float eye, float focal, float zNear, float zFar) {
   uniforms_.eye = eye, uniforms_.focal = focal, uniforms_.invFocal = 1 / focal;
   uniforms_.centerX = width * 0.5f, uniforms_.centerY = height * 0.5f;
+  // Where the picture is large its details are several pixels wide: every
+  // other pixel is shaded, the ones between are the mean of their neighbors
+  // (see eachPixel(); edges and blades of grass soften a little across)
+  uniforms_.sparse = height >= SPARSE_FROM_HEIGHT;
   const float k = 1.0f / (2 * zNear * zFar);
   uniforms_.invDepth0 = (zFar + zNear) * k;
   uniforms_.invDepthZ = (zFar - zNear) * k * (1.0f / 16777216.0f);

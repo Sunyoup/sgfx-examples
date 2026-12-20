@@ -72,10 +72,10 @@ class SpiPanelOut : public PanelOut {
     return true;
   }
 
-  void submit(int q, int i, int y, int rows) override {
+  void submit(int q, int i, int x, int y, int w, int rows) override {
     xSemaphoreTake(lock_, portMAX_DELAY);
     Queue &qu = q_[q];
-    qu.px = buf_[q][i], qu.y = y, qu.rows = rows;
+    qu.px = buf_[q][i], qu.x = x, qu.y = y, qu.w = w, qu.rows = rows;
     qu.pending = true;
     if (active_ < 0) start(q);
     xSemaphoreGive(lock_);
@@ -90,7 +90,7 @@ class SpiPanelOut : public PanelOut {
  private:
   struct Queue {
     const uint16_t *px = nullptr;  // of the strip to be sent, null once it is on its way
-    int y = 0, rows = 0;
+    int x = 0, y = 0, w = 0, rows = 0;
     bool pending = false;  // submitted and not drained; only its own task looks at it
     SemaphoreHandle_t done = nullptr;
   };
@@ -99,11 +99,11 @@ class SpiPanelOut : public PanelOut {
   void start(int q) {
     Queue &qu = q_[q];
     // The end coordinates are inclusive
-    gfx_->setWindow(0, qu.y, w_ - 1, qu.y + qu.rows - 1);
-    gfx_->writePixelsDMA(qu.px, (int32_t)w_ * qu.rows, false);
+    gfx_->setWindow(qu.x, qu.y, qu.x + qu.w - 1, qu.y + qu.rows - 1);
+    gfx_->writePixelsDMA(qu.px, (int32_t)qu.w * qu.rows, false);
     qu.px = nullptr;
     active_ = q;
-    esp_timer_start_once(timer_, (uint64_t)w_ * qu.rows * 16 / BUS_MHZ);
+    esp_timer_start_once(timer_, (uint64_t)qu.w * qu.rows * 16 / BUS_MHZ);
   }
 
   void onTimer() {

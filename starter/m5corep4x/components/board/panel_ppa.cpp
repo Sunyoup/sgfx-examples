@@ -125,16 +125,17 @@ class PpaPanelOut : public PanelOut {
     return true;
   }
 
-  void submit(int q, int i, int y, int rows) override {
+  void submit(int q, int i, int x, int y, int w, int rows) override {
     Queue &qu = q_[q];
+    const uint32_t u0 = (uint32_t)x * scale_, span = (uint32_t)w * scale_;
     const uint32_t v0 = (uint32_t)y * scale_;
     const uint32_t strip = (uint32_t)rows * scale_;
 
     ppa_srm_oper_config_t op = {};
     op.in.buffer = buf_[q][i];
-    op.in.pic_w = w_;
+    op.in.pic_w = w;
     op.in.pic_h = rows;
-    op.in.block_w = w_;
+    op.in.block_w = w;
     op.in.block_h = rows;
     op.in.srm_cm = PPA_SRM_COLOR_MODE_RGB565;
 
@@ -142,7 +143,8 @@ class PpaPanelOut : public PanelOut {
     op.out.buffer_size = panelBytes_;
     op.out.pic_w = panelW_;
     op.out.pic_h = panelH_;
-    op.out.block_offset_x = offX_;
+    // (turned by 180 degrees, the block lands at the far side)
+    op.out.block_offset_x = rotation_ == 0 ? offX_ + u0 : (panelW_ - offX_ - u0 - span);
     op.out.block_offset_y = rotation_ == 0 ? offY_ + v0 : (panelH_ - offY_ - v0 - strip);
     op.out.srm_cm = PPA_SRM_COLOR_MODE_RGB565;
 
@@ -153,7 +155,7 @@ class PpaPanelOut : public PanelOut {
     op.mode = PPA_TRANS_MODE_NON_BLOCKING;
     op.user_data = qu.done;
 
-    flushForDma(buf_[q][i], (size_t)w_ * rows * 2);
+    flushForDma(buf_[q][i], (size_t)w * rows * 2);
     const esp_err_t err = ppa_do_scale_rotate_mirror((ppa_client_handle_t)qu.ppa, &op);
     if (err != ESP_OK) {
       static bool complained = false;

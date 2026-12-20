@@ -62,7 +62,7 @@ extern "C" void app_main(void) {
   a.setup = [](int width, int height) {
     app::setup(width, height);
     const app::Hooks &h = app::hooks;
-    boardHooks = {h.command, h.present, h.frameRows, h.beginStream, h.drawStream};
+    boardHooks = {h.command, h.present, h.frameRect, h.beginStream, h.drawStream};
     startServices();
   };
   a.update = [](float time, float dt, const board::Input &in) {

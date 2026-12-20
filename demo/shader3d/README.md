@@ -12,7 +12,11 @@ model is between them over the whole height, the frame rate at its top. The pict
 of the buttons are drawn by the same renderer and shaders, into tiles that hold the
 squares around the disc and the ring too: a frame copies them, and a selection draws
 the two tiles whose rings change anew (drawing the antialiased rings with every frame
-took 26 ms of a frame on the RP2350). A drag on the
+took 26 ms of a frame on the RP2350). From one frame to the next only the model
+changes, so the boards draw and send only a square around it (`hooks.frameRect`): the
+same square for every model at any angle, the ball the corners of the cube under grass
+reach, as the camera sees it. The whole screen is drawn after a selection or a move of
+the light, and the rows above the square when the frame rate shown changes. A drag on the
 model turns it, which stops its own turning until 3 seconds after the release; a drag on
 the arrow moves the parallel light over the half sphere on the viewer's side, so that the
 arrow never hides behind the model. The browser page takes `?screen=WxH` (default
@@ -72,11 +76,9 @@ arena and the pool of the models).
 
 320 x 240 in landscape: two strips of 32 rows that take turns, both cores taking turns
 at 4 rows of a strip (`APP_CONFIG_TURN_ROWS 4`). The code of the renderer and of the
-shaders is in RAM (`SHADER3D_CODE_IN_RAM`, on by default). Measured on 2026-12-20: 24.1
-fps with the model and the shader it starts with (sphere, water), 17.0 fps on the
-slowest, grass on the torus. (Upright, as before 2026-12-20, only the rows with the
-model were drawn and sent every frame, and it ran at 28.3 fps; in landscape the model
-takes every row.)
+shaders is in RAM (`SHADER3D_CODE_IN_RAM`, on by default). Measured on 2026-12-20: 33.2
+fps with the model and the shader it starts with (sphere, water), 20.8 fps on the
+slowest, grass on the torus (with the whole screen in every frame 24.1 and 17.0 fps).
 
 ## Cheap Yellow Display
 
@@ -87,8 +89,9 @@ rows go out by SPI DMA at 40 MHz while the next one is drawn, both cores taking 
 4 rows of it. The FPU of the ESP32 has no division or root, only first approximations of
 them, which `inverse()` and `inverseSqrt()` refine (`app/common.hpp`). The demo's memory
 is two blocks, 132 KB (what the largest piece of RAM that the strips leave takes) and
-52 KB. Measured on 2026-12-20: 20.1 fps with the model and the shader it starts with
-(sphere, water; upright it was 21), 13.6 fps on the slowest, grass on the torus. The
+52 KB. Measured on 2026-12-20: 27.2 fps with the model and the shader it starts with
+(sphere, water), 16.3 fps on the slowest, grass on the torus (with the whole screen in
+every frame 20.1 and 13.6 fps). The
 noise and the tables of the shaders are kept in internal RAM (`cyd/main/linker.lf`):
 in flash they can push a shader out of the cache at every pixel, which made a frame
 ten times as long.
@@ -100,9 +103,11 @@ each, in strips of 16 rows. The demo's memory is two blocks: 112 KB in internal 
 (the arena, the mesh and the noise) and 64 KB, which goes to PSRAM (the tiles of the
 buttons); all in PSRAM, the frame took 2% longer. The noise and the tables are in
 internal RAM as on the CYD (`m5cores3/main/linker.lf`: 2 to 8% faster), and so is the
-renderer's scanline loop. Measured on 2026-12-20 on the sphere: none 28.3, water 21.8,
-ice 20.8, rock 23.5, metal 26.8, grass 18.2, scales 23.9, lava 25.3, toon 29.2, wood
-26.2 fps (sending a frame over SPI caps it at about 30); grass on the torus 17.6 fps.
+renderer's scanline loop. Measured on 2026-12-20 on the sphere: none 81.5, water 28.2,
+ice 26.0, rock 34.8, metal 40.3, grass 22.0, scales 35.3, lava 36.1, toon 58.9, wood
+38.4 fps; grass on the torus 16.7 fps. With the whole screen in every frame (sending it
+over SPI caps that at about 30 fps) water was 21.8 fps, and grass on the torus 13.9 fps
+(measured back to back).
 
 ## M5Stack CoreP4X
 
@@ -111,6 +116,18 @@ in one column. Both cores draw with a render context each, in strips of 40 rows.
 demo's memory (192 KB) goes to PSRAM, the internal RAM having no piece that large after
 the strips; in internal RAM (with strips of 8 rows) a frame took as long. The model is
 about 4.5 times as many pixels as at 320 x 240, and the frame rate is that of the
-shaders' work per pixel. Measured on 2026-12-20 on the sphere: none 81, water 12.6, ice
-11.4, rock 15.1, metal 19.2, grass 7.8, scales 17.1, lava 17.2, toon 38.5, wood 17.8 fps;
-grass on the torus 5.3 fps.
+shaders' work per pixel (water: about 1300 cycles a pixel). `shaders.cpp` is compiled
+with `-ffast-math` here (`m5corep4x/main/CMakeLists.txt`): nothing in it looks at NaN,
+infinity or errno, its comparisons and clamps become `fmax.s` / `fmin.s` instead of
+branches, and a few pixels of a picture change by a step (water and grass 9 to 11%
+faster). A faster 1 / sqrt (from the bits of the number and two steps of Newton: 22
+cycles instead of 49 alone) made no difference: in the shaders the root of the FPU runs
+while the instructions after it go on. The picture being 400 rows or more, the span
+shaders shade every other pixel and take the mean of the two neighbors for the pixels
+between (`Uniforms::sparse`, on any platform, the browser too): 10 to 35% faster, with
+edges and blades of grass a little softer across; toon shades every pixel, being too
+cheap to gain. Measured on 2026-12-20 on the sphere: none 99, water 15.4, ice 14.3,
+rock 19.2, metal 23.4, grass 11.4, scales 21.3, lava 19.1, toon 45.6, wood 20.8 fps;
+grass on the torus 8.5 fps (with every pixel shaded: water 13.6, grass 8.5, torus 6.3;
+before the square of the model and `-ffast-math` too: none 81, water 12.6, grass 7.8,
+toon 38.5, grass on the torus 5.3 fps).

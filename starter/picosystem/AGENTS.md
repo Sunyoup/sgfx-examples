@@ -131,7 +131,7 @@ runs from flash and what from RAM. After the first run on the board read the log
   the hook is set. Not tried on the board as of 2026-12-19.
 - `hooks.present`: called right after `update()`. The frame loop does not run
   `update()` while the other core draws, so the hook gains nothing here.
-- `hooks.frameRows`: only the rows it returns are drawn and sent.
+- `hooks.frameRect`: only the rectangle it returns is drawn and sent (narrower strips, transform translated by `(-left, -y)`).
 - `hooks.beginStream` / `drawStream`: when `beginStream()` returns true each drawing
   core calls `drawStream()` once instead of `draw()` per strip
   (`Graphics3D::beginStream()` on the board's `StripQueue`).

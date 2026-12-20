@@ -58,9 +58,10 @@ struct Hooks {
   // drawing after it, and present() is called once nothing is being drawn.
   // Otherwise: update(), present(), then the frame is drawn.
   void (*present)();
-  // The rows to draw and send this frame, [top, bottom): the whole screen
-  // on entry
-  void (*frameRows)(int &top, int &bottom);
+  // The rectangle to draw and send this frame, columns [left, right) of
+  // rows [top, bottom): the whole screen on entry. The strips are then that
+  // narrow, and their transform translates by (-left, -y).
+  void (*frameRect)(int &left, int &top, int &right, int &bottom);
   // Stream rendering: beginStream() is called after update() in place of
   // the queue's beginFrame() (Graphics3D::beginStream() calls that itself);
   // when it returns true, drawStream() runs once on every drawing core

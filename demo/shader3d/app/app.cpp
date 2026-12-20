@@ -44,12 +44,9 @@ void command(const char *line) {
   }
 }
 
-// The rows with the model change with every frame; the others only after a
-// selection
-void frameRows(int &top, int &bottom) {
-  if (!ready || demo.controlsChanged()) return;  // all of them
-  top = demo.pictureY();
-  bottom = top + demo.pictureHeight();
+// The model changes with every frame; the rest only now and then
+void frameRect(int &left, int &top, int &right, int &bottom) {
+  if (ready) demo.frameRect(left, top, right, bottom);
 }
 
 }  // namespace
@@ -68,7 +65,7 @@ void setup(int width, int height) {
   }
   std::printf("shader3d: pool left %u bytes\n", (unsigned)demo.poolLeft());
   hooks.command = command;
-  hooks.frameRows = frameRows;
+  hooks.frameRect = frameRect;
 }
 
 void update(const Frame &frame) {
@@ -86,8 +83,11 @@ void update(const Frame &frame) {
 void draw(g2::Graphics2D &g, int y, int rows, int core) {
   (void)rows;
   if (!ready) return;
-  g.resetTransform();  // the demo places itself by the first row of the strip
-  demo.draw(g, y, core);
+  // (the transform translates by the strip's first pixel; the demo places
+  // itself by that)
+  const int x = (int)-g.transform().tx;
+  g.resetTransform();
+  demo.draw(g, x, y, core);
 }
 
 }  // namespace app

@@ -66,6 +66,7 @@ struct Uniforms {
   float time = 0;
   // The camera: at `eye` in front of the model, looking at its center
   float eye = 0, focal = 0, invFocal = 0, centerX = 0, centerY = 0;
+  bool sparse = false;  // shade every other pixel (a large picture), the ones between from their neighbors
   float invDepth0 = 0, invDepthZ = 0;  // 1 / depth = invDepth0 - invDepthZ * SpanArgs::z
   vec3f axis[3] = {};                  // the axes of the model, in view space
   vec3f axisZ = {};                    // towards the viewer, in model space

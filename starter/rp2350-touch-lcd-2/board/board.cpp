@@ -91,14 +91,17 @@ Job g_strip = {};       // two buffers, turns: the strip both cores take rows of
 int g_turnRows = 0;
 std::atomic<int> g_nextRow{0};  // the first row of g_strip nobody has taken
 bool g_streaming = false;       // the ring: Hooks::drawStream() draws the frame
+// Two buffers: the columns of the frame, set before its first strip
+int g_frameX = 0, g_frameW = 0;
 
-// The rows [y, y + rows) of the screen into pixels (a row is g_w pixels)
+// The rows [y, y + rows) of the frame's columns into pixels (a row is
+// g_frameW pixels)
 void drawRows(int core, uint16_t *pixels, int y, int rows) {
   if (rows <= 0) return;
   g2::Graphics2D &g = g_gfx[core];
-  g.setTarget({g2::PixelFormat::RGB565_SWAPPED, (int16_t)g_w, (int16_t)rows, (uint32_t)(g_w * 2), pixels});
+  g.setTarget({g2::PixelFormat::RGB565_SWAPPED, (int16_t)g_frameW, (int16_t)rows, (uint32_t)(g_frameW * 2), pixels});
   g.resetTransform();
-  g.translate(0.0f, (float)-y);
+  g.translate((float)-g_frameX, (float)-y);
   g_app.draw(g, y, rows, core);
 }
 
@@ -119,7 +122,7 @@ void drawStrips(int core) {
     diagMark(core, Phase::DRAW, s.y);
     g.setTarget(s.target);
     g.resetTransform();
-    g.translate(0.0f, (float)-s.y);
+    g.translate((float)-s.x, (float)-s.y);
     g_app.draw(g, s.y, s.target.height, core);
     __dmb();  // the pixels written before the strip is handed to the DMA
     q.commit(s);
@@ -130,7 +133,7 @@ void drawStrips(int core) {
 void drawTurns(int core) {
   const Job &s = g_strip;
   for (int r; (r = g_nextRow.fetch_add(g_turnRows)) < s.rows;) {
-    drawRows(core, s.pixels + r * g_w, s.y + r, std::min(g_turnRows, s.rows - r));
+    drawRows(core, s.pixels + r * g_frameW, s.y + r, std::min(g_turnRows, s.rows - r));
   }
 }
 
@@ -167,6 +170,18 @@ void core1Main() {
   }
 }
 
+// The rectangle of the frame (Hooks::frameRect, within the screen); false
+// when it is empty
+bool frameRect(int &left, int &top, int &right, int &bottom) {
+  if (!g_hooks.frameRect) return true;
+  g_hooks.frameRect(left, top, right, bottom);
+  left = std::max(left, 0);
+  top = std::max(top, 0);
+  right = std::min(right, g_w);
+  bottom = std::min(bottom, g_h);
+  return left < right && top < bottom;
+}
+
 // One frame, drawn by `cores` cores (core1 must be running for 2). Its last
 // strip is left in flight.
 void drawOneFrame(int cores) {
@@ -177,14 +192,9 @@ void drawOneFrame(int cores) {
     g2::StripQueue &q = g_panel.queue();
     g_streaming = g_hooks.beginStream && g_hooks.drawStream && g_hooks.beginStream(q);
     if (!g_streaming) {
-      int top = 0, bottom = g_h;
-      if (g_hooks.frameRows) {
-        g_hooks.frameRows(top, bottom);
-        top = std::max(top, 0);
-        bottom = std::min(bottom, g_h);
-        if (top >= bottom) return;
-      }
-      q.beginFrame(0, (int16_t)top, (int16_t)g_w, (int16_t)(bottom - top));
+      int left = 0, top = 0, right = g_w, bottom = g_h;
+      if (!frameRect(left, top, right, bottom)) return;
+      q.beginFrame((int16_t)left, (int16_t)top, (int16_t)(right - left), (int16_t)(bottom - top));
     }
     if (cores == 2) {
       __dmb();
@@ -211,12 +221,10 @@ void drawOneFrame(int cores) {
   // of a frame is still going out when the next frame starts, so its first
   // strip takes the other buffer
   static int cur = 0;
-  int top = 0, bottom = g_h;
-  if (g_hooks.frameRows) {
-    g_hooks.frameRows(top, bottom);
-    top = std::max(top, 0);
-    bottom = std::min(bottom, g_h);
-  }
+  int left = 0, top = 0, right = g_w, bottom = g_h;
+  if (!frameRect(left, top, right, bottom)) return;
+  g_frameX = left;
+  g_frameW = right - left;
   for (int y = top; y < bottom; y += g_stripRows) {
     const int rows = std::min(g_stripRows, bottom - y);
     const int idx = cur;
@@ -229,7 +237,7 @@ void drawOneFrame(int cores) {
     uint64_t s1;
     if (cores == 2) {
       const int upper = rows / 2;
-      g_job = {buf + upper * g_w, y + upper, rows - upper};
+      g_job = {buf + upper * g_frameW, y + upper, rows - upper};
       g_strip = {buf, y, rows};
       g_nextRow.store(0);
       __dmb();
@@ -254,10 +262,10 @@ void drawOneFrame(int cores) {
     // Only now wait for the previous strip: it went out while this one was
     // drawn
     g_panel.drain();
-    if (y == top) g_panel.beginFrame(top, bottom);
+    if (y == top) g_panel.beginFrame(top, bottom, left, right);
     const uint64_t s3 = time_us_64();
     __dmb();  // the pixels in memory before the DMA reads them
-    g_panel.submit(idx, rows);
+    g_panel.submit(idx, rows, g_frameW);
 
     g_stats.draw0Us += s1 - s0;
     g_stats.joinUs += s2 - s1;

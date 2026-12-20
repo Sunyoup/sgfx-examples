@@ -1,0 +1,14 @@
+{
+  "boards": [
+    {
+      "name": "m5cores3",
+      "serial": "AA:BB:CC:DD:EE:FF",
+      "description": "M5Stack CoreS3 (an ESP32's serial number is its MAC address)"
+    },
+    {
+      "name": "rp2350-touch-lcd-2",
+      "serial": "0123456789ABCDEF",
+      "description": "Waveshare RP2350-Touch-LCD-2 (the unique ID of the flash)"
+    }
+  ]
+}

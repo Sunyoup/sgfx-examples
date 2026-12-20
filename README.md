@@ -77,6 +77,20 @@ Finished applications.
 
 `example/assets/` holds their source assets.
 
+## Tools
+
+`tools/ports.py` (Linux and WSL, Python 3 alone) tells which board is on which serial port, from the USB IDs and serial numbers in sysfs, without opening a port:
+
+```bash
+tools/ports.py list                              # every USB serial port: kind, board, serial number
+tools/ports.py add m5cores3 --port /dev/ttyACM0  # remember the board on that port as "m5cores3"
+idf.py -p "$(tools/ports.py find m5cores3)" flash
+```
+
+`find` takes a board you added or a kind (`esp`, `pico`, `pico2`, `ch340`) and fails unless exactly one port matches. The boards you add are kept in `tools/ports.local.json`, which git ignores.
+
+`./run.sh` builds a target and flashes it to the port `tools/ports.py` finds for its board: `./run.sh shader3d m5corep4x` (demo/shader3d/m5corep4x), `./run.sh starter cyd`, `./run.sh example meow-m5cores3`. It looks the board up by the name of its directory (`m5cores3`, ...) and otherwise by its kind (`esp` for the M5Stack boards, `ch340` for the CYD); a third argument names the port instead. The RP2350 and PicoSystem targets load with picotool, which finds the board itself.
+
 ## For coding agents
 
 See [AGENTS.md](AGENTS.md).

@@ -26,3 +26,6 @@ sdkconfig.old
 build_host/
 build_host.log
 preview*.png
+
+# The boards of tools/ports.py (serial numbers of your own boards)
+tools/ports.local.json

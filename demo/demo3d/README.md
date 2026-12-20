@@ -4,7 +4,7 @@ Live: <https://shapoco.github.io/sgfx-examples/demo3d/>
 
 The scenes are built with `SHAPOGFX3D_SHADER=1`. The screen is used
 in landscape (480 x 320 in the browser, `?screen=WxH` for another size that is wider
-than high). `demo3d::Demo` shows its scenes for 20 seconds each, one after the other; a
+than high), or square on the CoreP4X. `demo3d::Demo` shows its scenes for 20 seconds each, one after the other; a
 showing fades in from white and out to white (0.6 s each), and a click or a touch
 starts the fade to the next one at once. Each round of the scenes shows another
 camera move ("take") of each. The frame rate stands at the bottom left in
@@ -266,6 +266,8 @@ Everything needs `SHAPOGFX_PATH`, the path of a ShapoGFX checkout (1.26 or newer
 | Waveshare RP2350-Touch-LCD-2 | `rp2350-touch-lcd-2/` | `./build.sh`, `./run.sh` (picotool), `./monitor.sh` (Pico SDK) |
 | Cheap Yellow Display (ESP32-2432S028R) | `cyd/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 5.5) |
 | Pimoroni PicoSystem | `picosystem/` | `./build.sh`, `./run.sh` (OpenOCD, CMSIS-DAP), `./monitor.sh` (RTT) |
+| M5Stack CoreS3 | `m5cores3/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 5.5) |
+| M5Stack CoreP4X | `m5corep4x/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 5.5) |
 
 The application is `app/` behind the interface of the [starters](../../starter/)
 (`app::setup()`, `update()`, `draw()` and the optional `app::hooks`); a target is a
@@ -333,3 +335,21 @@ driven by PWM at the SDK's default level (0..100 with gamma
 out by SEGGER RTT. Measured on 2026-12-18 (the port in ShapoGFX 1.26.0, before it moved here; this project was built but not run): 11.5 to 13.4 fps (plant by the window),
 13.1 to 14.7 (snowy mountain), 11.3 to 14.0 (nightmare city), 12.6 to 16.2 (arowana
 tank).
+
+## M5Stack CoreS3
+
+ESP32-S3 at 240 MHz, 320 x 240 SPI panel, touch. Both cores draw with a render
+context each, in strips of 16 rows through `app::draw()` (the board takes its strips
+from buffers of its own: no stream); the arena (104 KB) is in internal RAM, the
+meshes and textures are read from flash, the renderer's scanline loop runs from
+internal RAM. Measured on 2026-12-20, each scene held at its first take (`show N`):
+24.6 fps (plant by the window), 22.7 fps (snowy mountain), 24.6 fps (nightmare
+city), 24.9 fps (arowana tank); no triangle or span dropped.
+
+## M5Stack CoreP4X
+
+ESP32-P4 at 400 MHz, the whole 480 x 480 panel (the scenes take the screen's aspect
+as it is), touch. Both cores draw with a render context each, in strips of 40 rows
+through `app::draw()`. Measured on 2026-12-20, each scene held at its first take:
+29.0 fps (plant by the window), 25.3 fps (snowy mountain), 24.7 fps (nightmare
+city), 30.5 fps (arowana tank); no triangle or span dropped.

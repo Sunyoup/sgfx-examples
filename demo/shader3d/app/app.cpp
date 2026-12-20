@@ -57,6 +57,10 @@ void frameRows(int &top, int &bottom) {
 void setup(int width, int height) {
   void *pool = platform::alloc(POOL_BYTES, platform::Memory::FAST);
   if (pool) demo.addMemory(pool, POOL_BYTES);
+#ifdef SHADER3D_POOL2_BYTES
+  // A second block, where the RAM is in pieces
+  demo.addMemory(platform::alloc(SHADER3D_POOL2_BYTES, platform::Memory::FAST), SHADER3D_POOL2_BYTES);
+#endif
   ready = pool && demo.init(width, height, DRAW_CORES);
   if (!ready) {
     std::printf("shader3d: init failed (memory)\n");

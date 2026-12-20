@@ -1,0 +1,11 @@
+# What every pixel shares, the noise and the tables, in internal RAM, as on
+# the CYD (../../cyd/main/linker.lf): the code and the constants come from
+# flash through a cache of 32 KB that both cores share, and the noise and the
+# tables would take their turns in it with the shaders at every pixel.
+# Measured on the CoreS3: 2 to 8% faster.
+[mapping:shader3d]
+archive: libmain.a
+entries:
+    shaders:_ZNK8shader3d5Field2atERKN7shapoco5gfx3d5vec3fERS3_ (noflash_text)
+    shaders:_ZNK8shader3d5Field8facetsAtERKN7shapoco5gfx3d5vec3fERS3_ (noflash_text)
+    shaders (noflash_data)

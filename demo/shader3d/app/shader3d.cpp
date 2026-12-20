@@ -58,34 +58,54 @@ void straighten(g3::mat4f &m) {
 bool Demo::init(int width, int height, int renderContexts) {
   width_ = width, height_ = height, contexts_ = renderContexts;
   arena_ = pool_.take<uint8_t>(ARENA_BYTES);
-  if (!arena_ || !models_.init(pool_, width >= 300) || !shaders_.init(pool_)) return false;
-  backdrop_.cell = std::max(8, width / 18);
+  if (!arena_ || !models_.init(pool_, std::min(width, height) >= 300) || !shaders_.init(pool_)) return false;
+  backdrop_.cell = std::max(8, std::min(width, height) / 18);
   layout();
   setLight({-0.62f, 0.58f, 0.52f});
   turn_ = g3::mat4f::rotation(0.42f, {1, 0, 0}) * g3::mat4f::rotation(0.6f, {0, 1, 0});
-  if (!makePictures()) return false;
-  setUpCamera(width_, viewH_, VIEW_HALF * std::max(1.0f, (float)viewH_ / width_));
-  shaders_.setBackdrop(backdrop_, 0, viewY_);
+  tileTurn_ = turn_, tileLight_ = light_;
+  if (!makeTiles()) return false;
+  setUpMainCamera();
   started_ = rendering_ = false;
   controlsChanged_ = true;
   return true;
 }
 
 void Demo::layout() {
-  // Two rows of five shaders at the bottom, the models at the top, the
-  // picture in what is left
-  const int pitch = std::min(width_ / 5, height_ / 6);
+  // The models in a column on the left, the shaders on the right in one
+  // column of ten or two of five (top to bottom, then the next column), the
+  // picture between them over the whole height. One column where its buttons
+  // are not too small and leave the picture larger (screens near square).
+  constexpr int MIN_PITCH = 40;
+  auto pictureSize = [this](int pitch, int columns) {
+    const int w = width_ - (1 + columns) * pitch - (2 + columns) * (pitch / 24);
+    return std::min(w, height_);
+  };
+  const int pitch2 = std::min(height_ / 5, width_ * 2 / 13);
+  const int pitch1 = std::min(height_ / 10, width_ / 4);
+  const int columns = pitch1 >= MIN_PITCH && pictureSize(pitch1, 1) > pictureSize(pitch2, 2) ? 1 : 2;
+  const int pitch = columns == 1 ? pitch1 : pitch2;
+  const int rows = SHADER_COUNT / columns;
+  const int gap = pitch / 24;
   buttonR_ = pitch * 41 / 100;
-  for (int i = 0; i < SHADER_COUNT; i++) {
-    shaderButtons_[i].x = width_ / 2 + (i % 5 - 2) * pitch;
-    shaderButtons_[i].y = height_ - pitch * (i < 5 ? 3 : 1) / 2 - (i < 5 ? 0 : pitch / 24);
-  }
   for (int i = 0; i < MODEL_COUNT; i++) {
-    modelButtons_[i].x = width_ / 2 + (i - 1) * pitch * 5 / 4;
-    modelButtons_[i].y = pitch / 2 + pitch / 24;
+    modelButtons_[i].x = gap + pitch / 2;
+    modelButtons_[i].y = height_ / 2 + (i - 1) * pitch * 5 / 4;
   }
-  viewY_ = pitch + pitch / 24;
-  viewH_ = height_ - 2 * pitch - viewY_;
+  for (int i = 0; i < SHADER_COUNT; i++) {
+    const int column = i / rows;  // from the left
+    shaderButtons_[i].x = width_ - gap - pitch / 2 - (columns - 1 - column) * (pitch + gap);
+    shaderButtons_[i].y = height_ / 2 + (i % rows) * pitch - (rows - 1) * pitch / 2;
+  }
+  viewX_ = pitch + 2 * gap;
+  viewW_ = width_ - columns * (pitch + gap) - gap - viewX_;
+  viewY_ = 0;
+  viewH_ = height_;
+}
+
+void Demo::setUpMainCamera() {
+  setUpCamera(viewW_, viewH_, VIEW_HALF * std::max(1.0f, (float)viewH_ / viewW_));
+  shaders_.setBackdrop(backdrop_, viewX_, viewY_);
 }
 
 void Demo::setUpCamera(int w, int h, float halfHeight) {
@@ -101,7 +121,8 @@ void Demo::setUpCamera(int w, int h, float halfHeight) {
 }
 
 // ---------------------------------------------------------------------------
-// The pictures on the buttons, drawn once by the same renderer and shaders
+// The pictures on the buttons, drawn by the same renderer and shaders at the
+// start and again when a selection changes their rings
 
 void Demo::drawPicture(const g2::Texture &o, uint16_t *pixels, ShaderId shader, float halfHeight) {
   const int n = o.width;
@@ -111,8 +132,9 @@ void Demo::drawPicture(const g2::Texture &o, uint16_t *pixels, ShaderId shader, 
   setUpCamera(n, n, halfHeight);
   // (as much of the squares behind the ice as on the screen)
   Backdrop b;
-  b.cell = std::max(3, n / 5);
-  shaders_.setBackdrop(b, 0, 0);
+  b.cell = std::max(3, buttonR_ * 2 / 5);
+  const int disc = (n - 2 * buttonR_) / 2;  // from the tile's corner to the disc's
+  shaders_.setBackdrop(b, -disc, -disc);
   g3d_.beginScene();
   g3d_.loadIdentity();
   g3d_.enableParallelLight(-light_, {0.85f, 0.85f, 0.85f, 1});
@@ -128,35 +150,69 @@ void Demo::drawPicture(const g2::Texture &o, uint16_t *pixels, ShaderId shader, 
   g3d_.endRender();
 }
 
-bool Demo::makePictures() {
-  const int n = buttonR_ * 2;
-  const g2::Color key = g2::makeColor(255, 0, 255);
-  auto make = [&](Button &b, ShaderId shader, float halfHeight) {
-    auto *pixels = pool_.take<uint16_t>((size_t)n * n);
+// The ring around a disc: thin, or thick when selected
+static float thinRing(int r) { return larger(1.5f, r * 0.06f); }
+static float thickRing(int r) { return larger(3.0f, r * 0.15f); }
+
+bool Demo::makeTiles() {
+  // Room for the thick ring around the disc
+  tileN_ = 2 * (buttonR_ + (int)std::ceil(thickRing(buttonR_) * 0.9f) + 1);
+  // (without scratch memory the rings would be drawn as polygons)
+  arena2dBytes_ = g2::Graphics2D::arenaBytes();
+  arena2d_ = pool_.take<uint8_t>(arena2dBytes_);
+  if (!arena2d_) return false;
+  for (int i = 0; i < MODEL_COUNT + SHADER_COUNT; i++) {
+    Button &b = i < MODEL_COUNT ? modelButtons_[i] : shaderButtons_[i - MODEL_COUNT];
+    auto *pixels = pool_.take<uint16_t>((size_t)tileN_ * tileN_);
     if (!pixels) return false;
-    b.picture = {g2::PixelFormat::RGB565_SWAPPED, (int16_t)n, (int16_t)n, (uint32_t)n * 2, pixels};
-    drawPicture(b.picture, pixels, shader, halfHeight);
-    // Around the disc nothing is to be drawn
-    const uint16_t hole = g2::bswap16(g2::colorToRgb565(key));
-    const float r = buttonR_ - 0.5f;
-    for (int y = 0; y < n; y++) {
-      for (int x = 0; x < n; x++) {
-        const float dx = x + 0.5f - buttonR_, dy = y + 0.5f - buttonR_;
-        if (dx * dx + dy * dy > r * r) pixels[y * n + x] = hole;
-      }
-    }
-    return true;
-  };
-  for (int i = 0; i < MODEL_COUNT; i++) {
-    models_.select((ModelId)i);
-    if (!make(modelButtons_[i], ShaderId::NONE, 1.75f)) return false;
+    b.pixels = pixels;
+    b.tile = {g2::PixelFormat::RGB565_SWAPPED, (int16_t)tileN_, (int16_t)tileN_, (uint32_t)tileN_ * 2, pixels};
+    drawTile(i);
   }
-  models_.select(ModelId::SPHERE);
-  for (int i = 0; i < SHADER_COUNT; i++) {
-    // A sphere that fills the disc
-    if (!make(shaderButtons_[i], (ShaderId)i, SPHERE_R * 0.97f)) return false;
-  }
+  staleTiles_ = 0;
   return true;
+}
+
+void Demo::drawTile(int i) {
+  const bool isModel = i < MODEL_COUNT;
+  Button &b = isModel ? modelButtons_[i] : shaderButtons_[i - MODEL_COUNT];
+  const bool selected = isModel ? i == (int)model_ : i - MODEL_COUNT == (int)shader_;
+  const int n = tileN_, r = buttonR_;
+  // The model as at the start, the disc filling 2r of the n pixels
+  const g3::mat4f turn = turn_;
+  const vec3f light = light_;
+  turn_ = tileTurn_, light_ = tileLight_;
+  const float scale = (float)n / (2 * r);
+  if (isModel) {
+    models_.select((ModelId)i);
+    drawPicture(b.tile, b.pixels, ShaderId::NONE, 1.75f * scale);
+  } else {
+    // A sphere that fills the disc
+    models_.select(ModelId::SPHERE);
+    drawPicture(b.tile, b.pixels, (ShaderId)(i - MODEL_COUNT), SPHERE_R * 0.97f * scale);
+  }
+  turn_ = turn, light_ = light;
+  // Around the disc the squares of the screen
+  auto *pixels = b.pixels;
+  const int x0 = b.x - n / 2, y0 = b.y - n / 2;
+  const uint16_t gray[2] = {g2::bswap16(g2::colorToRgb565(g2::makeColor(Backdrop::DARK, Backdrop::DARK, Backdrop::DARK))),
+                            g2::bswap16(g2::colorToRgb565(g2::makeColor(Backdrop::LIGHT, Backdrop::LIGHT, Backdrop::LIGHT)))};
+  const float inside = r - 0.5f;
+  for (int y = 0; y < n; y++) {
+    for (int x = 0; x < n; x++) {
+      const float dx = x + 0.5f - n * 0.5f, dy = y + 0.5f - n * 0.5f;
+      if (dx * dx + dy * dy > inside * inside) pixels[y * n + x] = gray[backdrop_.isLight(x0 + x, y0 + y)];
+    }
+  }
+  // The ring, over the edge of the disc
+  const g2::Surface s = {b.tile.format, b.tile.width, b.tile.height, b.tile.stride, pixels};
+  g2::Graphics2D g(s);
+  g.init(arena2d_, arena2dBytes_);
+  g.setAntialias(true);
+  g.setBlend(g2::BlendMode::ALPHA, 255);
+  const float t = selected ? thickRing(r) : thinRing(r);
+  g.fillCircleRing(vec2f{n * 0.5f, n * 0.5f}, r + (selected ? t * 0.4f : 0.5f), t,
+                   selected ? g2::makeColor(255, 255, 255) : RIM);
 }
 
 // ---------------------------------------------------------------------------
@@ -169,7 +225,7 @@ void Demo::setLight(const vec3f &towards) {
 vec2f Demo::arrowOnScreen() const {
   const vec3f p = light_ * ((ARROW_TAIL + ARROW_TIP) / 2);
   const float k = focal_ / (EYE - p.z);
-  return {width_ * 0.5f + p.x * k, viewY_ + viewH_ * 0.5f - p.y * k};
+  return {viewX_ + viewW_ * 0.5f + p.x * k, viewY_ + viewH_ * 0.5f - p.y * k};
 }
 
 void Demo::pointerDown(int x, int y) {
@@ -194,7 +250,7 @@ void Demo::pointerDown(int x, int y) {
     grabOffset_ = {ax, ay};
     return;
   }
-  const float mx = x - width_ * 0.5f, my = y - (viewY_ + viewH_ * 0.5f), mr = TOUCH_R * unit;
+  const float mx = x - (viewX_ + viewW_ * 0.5f), my = y - (viewY_ + viewH_ * 0.5f), mr = TOUCH_R * unit;
   if (mx * mx + my * my <= mr * mr) {
     grab_ = Grab::MODEL;
     spin_ = 0;
@@ -215,7 +271,7 @@ void Demo::pointerMove(int x, int y) {
   } else if (grab_ == Grab::LIGHT) {
     // Where the arrow is dragged to, on the near half of the ball it moves
     // on: beyond its outline the light comes straight from the side
-    const float sx = x + grabOffset_.x - width_ * 0.5f, sy = viewY_ + viewH_ * 0.5f - (y + grabOffset_.y);
+    const float sx = x + grabOffset_.x - (viewX_ + viewW_ * 0.5f), sy = viewY_ + viewH_ * 0.5f - (y + grabOffset_.y);
     constexpr float R = (ARROW_TAIL + ARROW_TIP) / 2;
     float z = 0;
     // (the perspective depends on how near the arrow is: a few rounds do)
@@ -250,6 +306,16 @@ void Demo::countFrame(float t) {
 
 void Demo::update(float t) {
   countFrame(t);
+  if (staleTiles_) {
+    // (the renderer draws the tiles too: the frame's scene goes)
+    if (rendering_) g3d_.endRender();
+    rendering_ = false;
+    for (int i = 0; i < MODEL_COUNT + SHADER_COUNT; i++) {
+      if (staleTiles_ & 1u << i) drawTile(i);
+    }
+    staleTiles_ = 0;
+    setUpMainCamera();
+  }
   const float dt = started_ ? clampf(t - time_, 0.0f, 0.1f) : 0.0f;
   time_ = t, started_ = true;
   if (grab_ != Grab::MODEL && t - releasedAt_ >= REST_SECONDS) {
@@ -298,14 +364,8 @@ void Demo::buildScene() {
   rendering_ = true;
 }
 
-void Demo::drawButton(g2::Graphics2D &g, const Button &b, bool selected) const {
-  g.setColorKey(g2::makeColor(255, 0, 255));
-  g.drawImage(b.picture, b.x - buttonR_, b.y - buttonR_);
-  g.clearColorKey();
-  const float thin = larger(1.5f, buttonR_ * 0.06f), thick = larger(3.0f, buttonR_ * 0.15f);
-  const float t = selected ? thick : thin;
-  g.fillCircleRing(vec2f{(float)b.x, (float)b.y}, buttonR_ + (selected ? thick * 0.4f : 0.5f), t,
-                   selected ? g2::makeColor(255, 255, 255) : RIM);
+void Demo::drawButton(g2::Graphics2D &g, const Button &b) const {
+  g.drawImage(b.tile, b.x - tileN_ / 2, b.y - tileN_ / 2);
 }
 
 void Demo::draw(g2::Graphics2D &g, int bandY, int renderContext) {
@@ -325,22 +385,20 @@ void Demo::draw(g2::Graphics2D &g, int bandY, int renderContext) {
 
   const int y0 = std::max(bandY, viewY_), y1 = std::min(endY, viewY_ + viewH_);
   if (y0 < y1) {
-    g3d_.render(renderContext, 0, (int16_t)(y0 - viewY_), (int16_t)width_, (int16_t)(y1 - y0), target, 0,
-                (int16_t)(y0 - bandY));
+    g3d_.render(renderContext, 0, (int16_t)(y0 - viewY_), (int16_t)viewW_, (int16_t)(y1 - y0), target,
+                (int16_t)viewX_, (int16_t)(y0 - bandY));
   }
 
-  auto visible = [&](const Button &b) {
-    return b.y + buttonR_ * 2 > bandY && b.y - buttonR_ * 2 < endY;
-  };
+  auto visible = [&](const Button &b) { return b.y + tileN_ / 2 > bandY && b.y - tileN_ / 2 < endY; };
   for (int i = 0; i < MODEL_COUNT; i++) {
-    if (visible(modelButtons_[i])) drawButton(g, modelButtons_[i], i == (int)model_);
+    if (visible(modelButtons_[i])) drawButton(g, modelButtons_[i]);
   }
   for (int i = 0; i < SHADER_COUNT; i++) {
-    if (visible(shaderButtons_[i])) drawButton(g, shaderButtons_[i], i == (int)shader_);
+    if (visible(shaderButtons_[i])) drawButton(g, shaderButtons_[i]);
   }
 
-  // The frame rate below the buttons of the models, the name of the shader in
-  // the lower left corner of the picture
+  // The frame rate at the top of the picture, the name of the shader in its
+  // lower left corner
   g.setFont(&g2::ShapoSansP_s12c09a01w02);
   auto label = [&g](int x, int y, const char *text) {
     g.setTextColor(g2::makeColor(0, 0, 0));
@@ -348,8 +406,8 @@ void Demo::draw(g2::Graphics2D &g, int bandY, int renderContext) {
     g.setTextColor(g2::makeColor(255, 255, 255));
     g.drawString(x, y, text);
   };
-  label((width_ - g.textMetrics(rate_).width) / 2, viewY_ + 2, rate_);
-  label(6, viewY_ + viewH_ - 18, shaderName(shader_));
+  label(viewX_ + (viewW_ - g.textMetrics(rate_).width) / 2, viewY_ + 2, rate_);
+  label(viewX_ + 4, viewY_ + viewH_ - 18, shaderName(shader_));
 }
 
 }  // namespace shader3d

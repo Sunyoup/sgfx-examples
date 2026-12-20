@@ -54,8 +54,8 @@ starter of that board in place.
 |---|---|---|
 | [demo/demo2d](demo/demo2d/) | The Graphics2D API: shapes, images, blending, text | RP2350-Touch-LCD-2 |
 | [demo/demorig](demo/demorig/) | A character animated with a 2D rig, zoom and scroll | CoreS3, Tab5, RP2350-Touch-LCD-2 |
-| [demo/demo3d](demo/demo3d/) | Four 3D scenes shown in turn | CYD, RP2350-Touch-LCD-2, PicoSystem |
-| [demo/shader3d](demo/shader3d/) | Custom shaders on a cube, a sphere and a torus | CYD, RP2350-Touch-LCD-2 |
+| [demo/demo3d](demo/demo3d/) | Four 3D scenes shown in turn | CoreP4X, CoreS3, CYD, RP2350-Touch-LCD-2, PicoSystem |
+| [demo/shader3d](demo/shader3d/) | Custom shaders on a cube, a sphere and a torus | CoreP4X, CoreS3, CYD, RP2350-Touch-LCD-2 |
 | [demo/grassland3d](demo/grassland3d/) | A grassland under a summer sky | CoreP4X, CoreS3 |
 
 ```sh

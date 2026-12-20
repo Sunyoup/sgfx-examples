@@ -123,7 +123,10 @@ what was allocated where and how much internal RAM is left.
 An application assigns them in `app::setup()`; `app.hpp` says what each is for.
 
 - `command`: lines typed in `./monitor.sh` (the USB serial console) reach it, read
-  without waiting once per frame before `update()`.
+  without waiting once per frame before `update()`. When it is set the board installs
+  the USB Serial/JTAG driver, and `printf` goes through the driver too: with no host
+  reading, a print waits 50 ms once and is dropped from then on, the frame loop does
+  not stop.
 - `present`: with `DRAW_CORES = 2`, `update()` of the next frame runs on core 0 while
   core 1 already draws the current one; `present()` is called when no `draw()` runs.
 - `frameRows`: only those rows are drawn and sent; the panel keeps the others.
@@ -169,8 +172,10 @@ custom shaders need `CONFIG_SHAPOGFX3D_SHADER=y` and `SHAPOGFX3D_SHADER` 1. Dele
 - **Internal RAM with a network.** Wi-Fi through `esp_hosted`, lwIP and TLS take
   internal RAM, and so do the strip buffers, which the board allocates first in
   `board::run()`: a network started before it can leave too little for them (the
-  board then stops with `strip buffer (...) did not fit, largest block ...`); one
-  started in `startServices()` gets what is left. On a CoreP4X with Ethernet, Wi-Fi
+  board then puts them in PSRAM, slower (about 3.7 ms more per 480x480 frame on a
+  CoreP4X), and says so with
+  `board: strip buffer (...) in PSRAM, internal RAM largest block ...`); one started
+  in `startServices()` gets what is left. On a CoreP4X with Ethernet, Wi-Fi
   and TLS this was reported to need shorter strips and the 2D context arenas in PSRAM
   (`APP_CONFIG_CONTEXT_ARENAS_IN_PSRAM`). Print
   `heap_caps_get_free_size(MALLOC_CAP_INTERNAL)` and
@@ -188,10 +193,10 @@ custom shaders need `CONFIG_SHAPOGFX3D_SHADER=y` and `SHAPOGFX3D_SHADER` 1. Dele
 - **The stack of a task that draws must not be in the LP SRAM** (addresses
   `0x5010xxxx`): ShapoGFX's SIMD kernels fault there (checked on a CoreP4X, the same
   chip: `Store access fault`). ESP-IDF hands out the LP SRAM as internal heap when the
-  rest is used up (`CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP`, on by default), and
-  the board's second drawing task (`draw1`, `DRAW_CORES = 2`) is created after
-  `app::setup()`: if `setup()` takes nearly all internal RAM, its stack can land there.
-  Leave internal RAM after `setup()`, or add
+  rest is used up (`CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP`, on by default). The
+  board's second drawing task (`draw1`, `DRAW_CORES = 2`) has a static stack in the
+  internal SRAM for that reason. A task of your own that draws: create it with a stack
+  in PSRAM, which works for drawing (checked on a CoreP4X), or add
   `CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n` to `sdkconfig.defaults`.
 - **Do not draw with `M5.Display`** once the frame loop runs: the panel belongs to the
   board component. Everything on screen goes through `app::draw()`.

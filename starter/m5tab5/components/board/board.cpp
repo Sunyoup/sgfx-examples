@@ -4,13 +4,12 @@
 #include "board.hpp"
 
 #include <M5Unified.h>
+#include <driver/usb_serial_jtag.h>
+#include <driver/usb_serial_jtag_vfs.h>
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-
-#include <fcntl.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -48,6 +47,11 @@ int g_cur[2] = {0, 0};  // the buffer each queue draws into next
 uint32_t g_drawUs[2] = {0, 0};
 TaskHandle_t g_mainTask = nullptr;
 TaskHandle_t g_workerTask = nullptr;
+// The second drawing core's stack: static, so always in the internal SRAM.
+// From the heap it could land in the LP SRAM (0x5010xxxx) when setup() has
+// taken nearly all the rest, and ShapoGFX's SIMD kernels fault there.
+alignas(16) StackType_t g_workerStack[WORKER_STACK_BYTES / sizeof(StackType_t)];
+StaticTask_t g_workerTcb;
 
 void drawStrips(int core) {
   PanelOut &out = panelOut();
@@ -90,18 +94,18 @@ void beginFrame(bool whole) {
 }
 
 // hooks.command: the characters that have arrived on the console, complete
-// lines to the application. read() returns at once when there are none (the
-// console's driver is not installed, so it only looks into the receive
-// FIFO), also with no host attached.
+// lines to the application. Read from the USB Serial/JTAG driver without
+// waiting (installed in run(); without it read() on stdin returned nothing
+// and the host's writes stalled).
 void pollConsole() {
   static char line[256];
   static int len = 0;
-  char buf[64];
+  uint8_t buf[64];
   for (;;) {
-    const int n = (int)read(STDIN_FILENO, buf, sizeof(buf));
+    const int n = usb_serial_jtag_read_bytes(buf, sizeof(buf), 0);
     if (n <= 0) break;
     for (int i = 0; i < n; i++) {
-      const char c = buf[i];
+      const char c = (char)buf[i];
       if (c == '\n' || c == '\r') {
         if (len > 0) {
           line[len] = 0;
@@ -195,16 +199,26 @@ void run(const App &app) {
   // The panel and the contexts are ready: setup() may call drawFrame()
   app.setup(SCREEN_W, SCREEN_H);
   if (app.hooks) g_hooks = *app.hooks;
-  // The console must never make the frame loop wait
-  if (g_hooks.command) fcntl(STDIN_FILENO, F_SETFL, fcntl(STDIN_FILENO, F_GETFL) | O_NONBLOCK);
+  // The console's input goes through the USB Serial/JTAG driver, and so does
+  // the output once it is installed. Neither makes the frame loop wait: a read
+  // takes what has arrived, and with no host reading, a print waits 50 ms
+  // once and is then dropped until the host reads again.
+  if (g_hooks.command) {
+    usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    cfg.tx_buffer_size = 1024;
+    if (usb_serial_jtag_driver_install(&cfg) == ESP_OK) usb_serial_jtag_vfs_use_driver();
+  }
   // update() of the next frame overlaps the drawing of the current one
   const bool pipelined = g_hooks.present && cores == 2;
 
   g_mainTask = xTaskGetCurrentTaskHandle();
-  // Pinned to the core app_main does not run on (it runs on core 0)
-  if (cores == 2 && xTaskCreatePinnedToCore(workerTask, "draw1", WORKER_STACK_BYTES, nullptr, 5,
-                                            &g_workerTask, 1) != pdPASS) {
-    halt("worker task not created");
+  // Pinned to the core app_main does not run on (it runs on core 0), on the
+  // static stack
+  if (cores == 2) {
+    g_workerTask = xTaskCreateStaticPinnedToCore(workerTask, "draw1",
+                                                 WORKER_STACK_BYTES / sizeof(StackType_t), nullptr,
+                                                 5, g_workerStack, &g_workerTcb, 1);
+    if (!g_workerTask) halt("worker task not created");
   }
   std::printf("board: %dx%d (x%d on the panel), %d strips of %d rows, %d core(s); internal RAM free %u, PSRAM free %u\n",
               SCREEN_W, SCREEN_H, PANEL_SCALE, (SCREEN_H + g_stripRows - 1) / g_stripRows, g_stripRows,

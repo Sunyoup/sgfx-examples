@@ -100,14 +100,21 @@ class PpaPanelOut : public PanelOut {
       }
       // Internal SRAM, so that the PPA's reads do not share the PSRAM bus
       // with its writes and the DSI's scan-out; aligned to the L2 cache line
-      // for the msync
+      // for the msync. If the internal RAM is too broken up (a network
+      // started early can do that), PSRAM: slower, but a picture.
       for (int i = 0; i < 2; i++) {
         buf_[q][i] = (uint16_t *)heap_caps_aligned_alloc(CONFIG_CACHE_L2_CACHE_LINE_SIZE, bytes,
                                                          MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         if (!buf_[q][i]) {
-          std::printf("strip buffer (%u bytes) did not fit, largest block %u\n", (unsigned)bytes,
+          std::printf("board: strip buffer (%u bytes) in PSRAM, internal RAM largest block %u\n",
+                      (unsigned)bytes,
                       (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL |
                                                                  MALLOC_CAP_8BIT));
+          buf_[q][i] = (uint16_t *)heap_caps_aligned_alloc(CONFIG_CACHE_L2_CACHE_LINE_SIZE, bytes,
+                                                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        }
+        if (!buf_[q][i]) {
+          std::printf("strip buffer (%u bytes) did not fit\n", (unsigned)bytes);
           return false;
         }
         memset(buf_[q][i], 0, bytes);

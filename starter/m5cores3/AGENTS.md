@@ -127,7 +127,10 @@ what was allocated where and how much internal RAM is left.
 An application assigns them in `app::setup()`; `app.hpp` says what each is for.
 
 - `command`: lines typed in `./monitor.sh` (the USB serial console) reach it, read
-  without waiting once per frame before `update()`.
+  without waiting once per frame before `update()`. When it is set the board installs
+  the USB Serial/JTAG driver, and `printf` goes through the driver too: with no host
+  reading, a print waits 50 ms once and is dropped from then on, the frame loop does
+  not stop.
 - `present`: with `DRAW_CORES = 2`, `update()` of the next frame runs on core 0 while
   core 1 already draws the current one; `present()` is called when no `draw()` runs.
 - `frameRows`: only those rows are drawn and sent; the panel keeps the others.

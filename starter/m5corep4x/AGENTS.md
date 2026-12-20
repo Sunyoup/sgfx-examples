@@ -112,7 +112,10 @@ what was allocated where and how much internal RAM is left.
 An application assigns them in `app::setup()`; `app.hpp` says what each is for.
 
 - `command`: lines typed in `./monitor.sh` (the USB serial console) reach it, read
-  without waiting once per frame before `update()`.
+  without waiting once per frame before `update()`. When it is set the board installs
+  the USB Serial/JTAG driver, and `printf` goes through the driver too: with no host
+  reading, a print waits 50 ms once and is dropped from then on, the frame loop does
+  not stop.
 - `present`: with `DRAW_CORES = 2`, `update()` of the next frame runs on core 0 while
   core 1 already draws the current one; `present()` is called when no `draw()` runs.
 - `frameRows`: only those rows are drawn and sent; the panel keeps the others.
@@ -151,9 +154,14 @@ custom shaders need `CONFIG_SHAPOGFX3D_SHADER=y` and `SHAPOGFX3D_SHADER` 1. Dele
   31,744 bytes), and the board stopped with `strip buffer (38400 bytes) did not fit,
   largest block ...` and `board: panel output failed`. It ran after three changes:
   `STRIP_ROWS` 20, the 2D context arenas in PSRAM (`APP_CONFIG_CONTEXT_ARENAS_IN_PSRAM`)
-  and strip buffers that fall back to PSRAM (a change to the board component, which
-  this starter does not have). The Ethernet driver's DMA buffers want internal RAM too: that
-  application had to take 16 KB for them before the strip buffers. Anything started
+  and strip buffers that fall back to PSRAM. The board does the last one itself now: a
+  strip buffer that does not fit in internal RAM goes to PSRAM, with
+  `board: strip buffer (...) in PSRAM, internal RAM largest block ...` in the log
+  (slower: the PPA then reads it over the bus it writes the framebuffer on; measured
+  with grassland3d, 40-row strips, all four buffers in PSRAM: about 3.7 ms more per
+  frame, 93 -> 68 fps in a light view). The
+  Ethernet driver's DMA buffers want internal RAM too: that application had to take
+  16 KB for them before the strip buffers. Anything started
   before `board::run()` takes from what the strips need; anything started in
   `startServices()` gets what the board left. Print
   `heap_caps_get_free_size(MALLOC_CAP_INTERNAL)` and
@@ -171,12 +179,12 @@ custom shaders need `CONFIG_SHAPOGFX3D_SHADER=y` and `SHAPOGFX3D_SHADER` 1. Dele
   `0x5010xxxx`): ShapoGFX's SIMD kernels fault there (checked on this board: `Store
   access fault`, `MTVAL` `0x5010xxxx`). ESP-IDF hands out the LP SRAM as internal heap
   when the rest is used up (`CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP`, on by
-  default), and the board's second drawing task (`draw1`, `DRAW_CORES = 2`) is created
-  after `app::setup()`: if `setup()` takes nearly all internal RAM, that task's stack
-  can land there and the first frame faults (reported by the application above). Leave
-  internal RAM after `setup()` (put big buffers in `Memory::LARGE`), or add
-  `CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n` to `sdkconfig.defaults`. A stack in
-  PSRAM works for drawing (checked on this board).
+  default). The board's second drawing task (`draw1`, `DRAW_CORES = 2`) has a static
+  stack in the internal SRAM for that reason (from the heap after `app::setup()` it
+  landed there and the first frame faulted, as reported by the application above). A
+  task of your own that draws: create it with a stack in PSRAM, which works for drawing
+  (checked on this board), or add `CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n` to
+  `sdkconfig.defaults`.
 - **Network:** the ESP32-P4 has no radio. The CoreP4X has Ethernet on board; Wi-Fi
   exists only with the optional Stamp-AddOn C6 module (sold separately, on SDIO),
   through `esp_wifi_remote` / `esp_hosted`. Ask which one the user has; default to

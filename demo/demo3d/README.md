@@ -4,7 +4,7 @@ Live: <https://shapoco.github.io/sgfx-examples/demo3d/>
 
 The scenes are built with `SHAPOGFX3D_SHADER=1`. The screen is used
 in landscape (480 x 320 in the browser, `?screen=WxH` for another size that is wider
-than high), or square on the CoreP4X. `demo3d::Demo` shows its scenes for 20 seconds each, one after the other; a
+than high), or square on the CoreP4X (640 x 400 on the Waveshare ESP32-P4 boards). `demo3d::Demo` shows its scenes for 20 seconds each, one after the other; a
 showing fades in from white and out to white (0.6 s each), and a click or a touch
 starts the fade to the next one at once. Each round of the scenes shows another
 camera move ("take") of each. The frame rate stands at the bottom left in
@@ -268,6 +268,7 @@ Everything needs `SHAPOGFX_PATH`, the path of a ShapoGFX checkout (1.26 or newer
 | Pimoroni PicoSystem | `picosystem/` | `./build.sh`, `./run.sh` (OpenOCD, CMSIS-DAP), `./monitor.sh` (RTT) |
 | M5Stack CoreS3 | `m5cores3/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 5.5) |
 | M5Stack CoreP4X | `m5corep4x/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 5.5) |
+| Waveshare ESP32-P4-NANO / ESP32-P4-WIFI6-DB, 8-DSI-TOUCH-A | `waveshare_p4/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 6.1) |
 
 The application is `app/` behind the interface of the [starters](../../starter/)
 (`app::setup()`, `update()`, `draw()` and the optional `app::hooks`); a target is a
@@ -353,3 +354,16 @@ as it is), touch. Both cores draw with a render context each, in strips of 40 ro
 through `app::draw()`. Measured on 2026-12-20, each scene held at its first take:
 29.0 fps (plant by the window), 25.3 fps (snowy mountain), 24.7 fps (nightmare
 city), 30.5 fps (arowana tank); no triangle or span dropped.
+
+## Waveshare ESP32-P4 with the 8-DSI-TOUCH-A panel
+
+ESP32-P4 v3.x at 400 MHz (ESP-IDF 6.1), a frame of 640 x 400 that the PPA scales to
+twice the size and turns a quarter onto the 800 x 1280 portrait panel, touch. Both
+cores draw with a render context each, in strips of 20 rows through `app::draw()`
+(four buffers of 25.6 KB). The strip buffers, the 2D contexts and the arena (104 KB)
+are in internal RAM, 129 KB of which is left; the panel's framebuffer (2 MB) is in
+PSRAM, and so are the code and the constants (`CONFIG_SPIRAM_XIP_FROM_PSRAM`).
+Measured on 2026-12-23 on an ESP32-P4-WIFI6-DB (chip v3.2) over the tour of the
+scenes: 20.7 to 29.0 fps (plant by the window), 21.5 to 21.9 fps (snowy mountain),
+21.3 to 23.9 fps (nightmare city), 29.2 to 32.9 fps (arowana tank); no triangle or
+span dropped.

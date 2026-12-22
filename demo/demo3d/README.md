@@ -4,7 +4,7 @@ Live: <https://shapoco.github.io/sgfx-examples/demo3d/>
 
 The scenes are built with `SHAPOGFX3D_SHADER=1`. The screen is used
 in landscape (480 x 320 in the browser, `?screen=WxH` for another size that is wider
-than high), or square on the CoreP4X. `demo3d::Demo` shows its scenes for 20 seconds each, one after the other; a
+than high), or square on the CoreP4X (640 x 360 on the Tab5). `demo3d::Demo` shows its scenes for 20 seconds each, one after the other; a
 showing fades in from white and out to white (0.6 s each), and a click or a touch
 starts the fade to the next one at once. Each round of the scenes shows another
 camera move ("take") of each. The frame rate stands at the bottom left in
@@ -268,6 +268,7 @@ Everything needs `SHAPOGFX_PATH`, the path of a ShapoGFX checkout (1.26 or newer
 | Pimoroni PicoSystem | `picosystem/` | `./build.sh`, `./run.sh` (OpenOCD, CMSIS-DAP), `./monitor.sh` (RTT) |
 | M5Stack CoreS3 | `m5cores3/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 5.5) |
 | M5Stack CoreP4X | `m5corep4x/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 5.5) |
+| M5Stack Tab5 | `m5tab5/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 5.5) |
 
 The application is `app/` behind the interface of the [starters](../../starter/)
 (`app::setup()`, `update()`, `draw()` and the optional `app::hooks`); a target is a
@@ -353,3 +354,16 @@ as it is), touch. Both cores draw with a render context each, in strips of 40 ro
 through `app::draw()`. Measured on 2026-12-20, each scene held at its first take:
 29.0 fps (plant by the window), 25.3 fps (snowy mountain), 24.7 fps (nightmare
 city), 30.5 fps (arowana tank); no triangle or span dropped.
+
+## M5Stack Tab5
+
+ESP32-P4 (chip revision v1.0, which runs at 360 MHz), a frame of 640 x 360 that the
+PPA scales to twice the size on the 1280 x 720 panel, touch. Both cores draw with a
+render context each, in strips of 20 rows through `app::draw()` (four buffers of
+25.6 KB in internal RAM; 30 rows ran at the same frame rates and left 51 KB less
+internal RAM free). The arena (104 KB) lands in PSRAM: after the bring-up no block of the
+internal RAM is that large. The code and the constants run from PSRAM
+(`CONFIG_SPIRAM_XIP_FROM_PSRAM`), as this chip revision reads the flash at 40 MHz
+only. Measured on 2026-12-23 over the tour of the scenes: 19.6 to 21.0 fps (plant by
+the window), 20.7 to 21.0 fps (snowy mountain), 21.0 to 21.6 fps (nightmare city),
+24.0 to 34.8 fps (arowana tank); no triangle or span dropped.

@@ -1,0 +1,12 @@
+menu "Board: Waveshare ESP32-P4 with a DSI panel"
+
+    # waveshare/esp_lcd_jd9365 chooses the init sequence it sends by the
+    # panel type of Waveshare's BSP (esp_lcd_jd9365.c), which this project
+    # does not use: without this symbol it sends a sequence for another
+    # panel, and the 8-DSI-TOUCH-A shows only moving horizontal stripes.
+    # The name must stay as the driver spells it.
+    config BSP_LCD_TYPE_800_1280_8_INCH_A
+        bool "The panel is the Waveshare 8-DSI-TOUCH-A (800x1280, JD9365)"
+        default y
+
+endmenu

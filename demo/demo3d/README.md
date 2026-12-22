@@ -265,6 +265,7 @@ Everything needs `SHAPOGFX_PATH`, the path of a ShapoGFX checkout (1.26 or newer
 | Browser (WebAssembly) | `web/` | `make -C web` writes `docs/demo3d/demo3d.wasm`, the page of the live demo; `make -C web check` runs it in Node |
 | Waveshare RP2350-Touch-LCD-2 | `rp2350-touch-lcd-2/` | `./build.sh`, `./run.sh` (picotool), `./monitor.sh` (Pico SDK) |
 | Cheap Yellow Display (ESP32-2432S028R) | `cyd/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 5.5) |
+| Cheap Yellow Display with the ST7789 panel | `cyd_st7789/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 5.5) |
 | Pimoroni PicoSystem | `picosystem/` | `./build.sh`, `./run.sh` (OpenOCD, CMSIS-DAP), `./monitor.sh` (RTT) |
 | M5Stack CoreS3 | `m5cores3/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 5.5) |
 | M5Stack CoreP4X | `m5corep4x/` | `./build.sh`, `./run.sh PORT`, `./monitor.sh PORT` (ESP-IDF 5.5) |
@@ -314,6 +315,15 @@ Measured on 2026-12-18 (the port in ShapoGFX 1.26.0, before it moved here; this 
 mountain), 17.5 to 20 fps (nightmare city), 24.5 to 27 fps (arowana tank, whose code
 stays in flash: the IRAM is full), 111 KB of the heap left (about 48 KB with the two
 80-row strips, at the same frame rates within 3%).
+
+## Cheap Yellow Display with the ST7789 panel
+
+The same as the Cheap Yellow Display above (`cyd/`), on the board layer of
+`starter/cyd_st7789` (SPI mode 3, the ST7789's settings, see its README). Measured
+on 2026-12-23 (ESP-IDF 5.5.5, both cores, a ring of 8 strips of 8 rows): 20 to 27.5
+fps (plant by the window), 20 to 22 fps (snowy mountain), 18.7 to 21 fps (nightmare
+city), 26 to 26.5 fps (arowana tank); 110 KB of RAM free in the frame loop, largest
+block 68 KB, the renderer's arena 104 KB of which at most 84 KB used.
 
 ## Pimoroni PicoSystem
 
